@@ -24,7 +24,7 @@ import { UserAccount } from './types';
 import { Loader2 } from 'lucide-react';
 import ClassList from './components/ClassList';
 import AppNotice from './components/AppNotice';
-import { enrollNextTerm, inTerm } from './utils/academic';
+import { enrollNextTerm, getManagedClasses, inTerm } from './utils/academic';
 import { parseAcademicBackup } from './utils/backup';
 
 function MainApp() {
@@ -129,11 +129,7 @@ function MainApp() {
     );
     setActiveTab('raport-print');
   };
-  const managedClasses = teachers
-    .filter(
-      (t) => t.waliKelas.toLowerCase() === currentUser.fullname.toLowerCase(),
-    )
-    .map((t) => t.kelas);
+  const managedClasses = getManagedClasses(teachers, currentUser.fullname);
   const assertCanEdit = (list: { kelas: string }[]) => {
     if (currentUser.role === 'admin') return;
     if (settings.nilaiRaportSelesai)
@@ -317,13 +313,7 @@ function MainApp() {
                     ...students.map((s) => s.kelas),
                   ]),
                 ]
-              : teachers
-                  .filter(
-                    (t) =>
-                      t.waliKelas.toLowerCase() ===
-                      currentUser.fullname.toLowerCase(),
-                  )
-                  .map((t) => t.kelas)
+              : managedClasses
           }
           currentTahunAjaran={settings.tahunAjaran}
           currentSemester={settings.semester}
@@ -575,6 +565,17 @@ function MainApp() {
             const user = users.find((u) => u.id === id);
             if (user) {
               await saveUser({ ...user, email });
+            }
+          }}
+          onUpdateRole={async (id, role) => {
+            const user = users.find((u) => u.id === id);
+            if (user) {
+              await saveUser({ ...user, role });
+              await addLog(
+                'UBAH_HAK_AKSES',
+                `Mengubah hak akses ${user.fullname} menjadi ${role === 'admin' ? 'Administrator' : 'Ustadz / Wali'}`,
+                currentUser.fullname,
+              );
             }
           }}
           useCloudSync={useCloudSync}

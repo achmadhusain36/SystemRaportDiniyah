@@ -8,6 +8,8 @@ import React, {
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  signInWithPopup,
+  GoogleAuthProvider,
   signOut,
   updatePassword,
   EmailAuthProvider,
@@ -28,6 +30,7 @@ interface AuthContextType {
     password: string,
     users?: UserAccount[],
   ) => Promise<UserAccount>;
+  loginWithGoogle: () => Promise<UserAccount>;
   logout: () => Promise<void>;
   updateUserPassword: (
     newPassword: string,
@@ -52,14 +55,24 @@ async function resolveProfile(user: FirebaseUser): Promise<UserAccount> {
   } catch {
     /* The data-loading screen separately offers a retry on database failure. */
   }
+  const isBootstrappedAdmin =
+    user.email?.toLowerCase() === 'emhaainunnajib36@gmail.com' &&
+    user.emailVerified === true;
+  const hasFirestoreAdminRole =
+    profile?.id === user.uid && profile?.role === 'admin';
   return {
     ...profile,
     id: user.uid,
     username: profile?.username || user.email?.split('@')[0] || 'user',
     fullname: profile?.fullname || user.displayName || 'Pengguna',
     email: user.email || '',
-    // Only verified claims grant administrative privileges.
-    role: token.claims.admin === true ? 'admin' : 'teacher',
+    // Verified custom claims, bootstrapped owner email, or admin-written Firestore profile grant admin privileges.
+    role:
+      token.claims.admin === true ||
+      isBootstrappedAdmin ||
+      hasFirestoreAdminRole
+        ? 'admin'
+        : 'teacher',
   };
 }
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -118,20 +131,77 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw error;
     }
   };
+  const loginWithGoogle = async () => {
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const result = await signInWithPopup(auth, provider);
+      return await resolveProfile(result.user);
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        throw new Error('Login Google dibatalkan.');
+      }
+      if (code === 'auth/popup-blocked') {
+        throw new Error('Popup login diblokir oleh browser. Izinkan popup untuk melanjutkan.');
+      }
+      if (code === 'auth/operation-not-allowed') {
+        throw new Error('Login Google belum diaktifkan pada proyek Firebase.');
+      }
+      if (code === 'auth/unauthorized-domain') {
+        throw new Error('Domain aplikasi belum diizinkan pada pengaturan Authentication Firebase.');
+      }
+      if (code === 'auth/network-request-failed') {
+        throw new Error('Koneksi terputus. Periksa jaringan Anda dan coba lagi.');
+      }
+      throw error;
+    }
+  };
   const logout = async () => {
-    await signOut(auth);
-    setCurrentUser(null);
+    try {
+      await signOut(auth);
+    } finally {
+      setFirebaseUser(null);
+      setCurrentUser(null);
+    }
   };
   const updateUserPassword = async (next: string, current?: string) => {
     if (!auth.currentUser?.email)
       throw new Error('Silakan masuk kembali terlebih dahulu.');
-    if (next.length < 6) throw new Error('Password minimal 6 karakter.');
-    if (current)
+    if (!current || !current.trim())
+      throw new Error('Password saat ini wajib diisi untuk verifikasi keamanan.');
+    if (next.length < 6) throw new Error('Password baru minimal 6 karakter.');
+    try {
       await reauthenticateWithCredential(
         auth.currentUser,
         EmailAuthProvider.credential(auth.currentUser.email, current),
       );
-    await updatePassword(auth.currentUser, next);
+      await updatePassword(auth.currentUser, next);
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (
+        code === 'auth/wrong-password' ||
+        code === 'auth/invalid-credential'
+      ) {
+        throw new Error('Password saat ini yang Anda masukkan salah.');
+      }
+      if (code === 'auth/requires-recent-login') {
+        throw new Error(
+          'Sesi login sudah terlalu lama. Silakan keluar dan masuk kembali sebelum mengubah password.',
+        );
+      }
+      if (code === 'auth/too-many-requests') {
+        throw new Error(
+          'Terlalu banyak percobaan. Silakan tunggu beberapa saat sebelum mencoba lagi.',
+        );
+      }
+      if (code === 'auth/network-request-failed') {
+        throw new Error(
+          'Koneksi terputus. Periksa jaringan Anda dan coba lagi.',
+        );
+      }
+      throw error;
+    }
   };
   const refreshAuthClaims = async () => {
     if (!auth.currentUser) return;
@@ -146,6 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoggedIn: !!firebaseUser && !!currentUser,
         isLoadingAuth,
         login,
+        loginWithGoogle,
         logout,
         updateUserPassword,
         setCurrentUser,

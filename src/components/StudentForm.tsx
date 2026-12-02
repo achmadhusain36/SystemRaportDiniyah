@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowLeft, User, BookOpen, Clock, FileEdit, HelpCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, User, BookOpen, Clock, HelpCircle } from 'lucide-react';
 import { Student, Subject, ClassSubject } from '../types';
+import { compressBase64Image } from '../utils/imageCompressor';
 
 interface StudentFormProps {
   student?: Student; // undefined for Add, defined for Edit
@@ -24,6 +25,7 @@ export default function StudentForm({
   onCancel
 }: StudentFormProps) {
   const [isSaving, setIsSaving] = useState(false);
+  const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
   const [saveError, setSaveError] = useState('');
   // 1. Student Identity States
   const [nama, setNama] = useState(student?.nama || '');
@@ -386,20 +388,31 @@ export default function StudentForm({
                         className="hidden"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
-                          if (file) {
-                            const reader = new FileReader();
-                            reader.onloadend = () => {
-                              setFoto(reader.result as string);
-                            };
-                            reader.readAsDataURL(file);
-                          }
+                          if (!file) return;
+                          setIsCompressingPhoto(true);
+                          const reader = new FileReader();
+                          reader.onloadend = async () => {
+                            try {
+                              const base64Str = reader.result as string;
+                              if (base64Str) {
+                                const compressed = await compressBase64Image(base64Str, 300, 400, 0.7);
+                                setFoto(compressed);
+                              }
+                            } finally {
+                              setIsCompressingPhoto(false);
+                            }
+                          };
+                          reader.onerror = () => {
+                            setIsCompressingPhoto(false);
+                          };
+                          reader.readAsDataURL(file);
                         }}
                       />
                       <label 
                         htmlFor="student-photo-file"
                         className="w-full py-2 px-3 text-xs bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg text-center cursor-pointer transition block shadow-sm"
                       >
-                        {foto ? "Ganti Foto" : "Unggah Pas Foto"}
+                        {isCompressingPhoto ? "Mengompresi Foto..." : foto ? "Ganti Foto" : "Unggah Pas Foto"}
                       </label>
                       {foto && (
                         <button
@@ -484,11 +497,12 @@ export default function StudentForm({
                   <div className="w-24">
                     <input
                       type="number"
-                      required
                       min="0"
                       max="100"
                       value={grades[sub.id] ?? ''}
                       onChange={(e) => handleGradeChange(sub.id, e.target.value)}
+                      placeholder="-"
+                      aria-label={`Nilai ${sub.nameId}`}
                       className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 text-center text-base font-extrabold text-emerald-950 focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
@@ -641,7 +655,7 @@ export default function StudentForm({
           </button>
           <button
             type="submit"
-            disabled={isSaving}
+            disabled={isSaving || isCompressingPhoto}
             className="px-8 py-3 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm shadow-md transition active:scale-95"
           >
             {isSaving ? 'Menyimpan...' : 'Simpan Data Raport'}

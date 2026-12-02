@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 import { getFunctions } from 'firebase/functions';
@@ -23,5 +23,12 @@ export const db = initializeFirestore(app, {
 
 export const auth = getAuth(app);
 export const functions = getFunctions(app);
+
+export function getSecondaryAuth() {
+  const secondaryApp = getApps().some((a) => a.name === 'staff-creator')
+    ? getApp('staff-creator')
+    : initializeApp(config, 'staff-creator');
+  return getAuth(secondaryApp);
+}
 
 

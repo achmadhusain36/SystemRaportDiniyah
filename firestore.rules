@@ -8,7 +8,13 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && request.auth.token.admin == true;
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        (request.auth.token.email == 'emhaainunnajib36@gmail.com' &&
+         request.auth.token.email_verified == true) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
     }
 
     // Default deny catch-all
@@ -57,10 +63,12 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // User accounts collection: authenticated read, admin create/delete, restricted update
+    // User accounts collection: authenticated read, admin create/delete, self-profile create/update without role escalation
     match /users/{userId} {
       allow read: if isSignedIn();
-      allow create: if isAdmin();
+      allow create: if isAdmin() ||
+                       (isSignedIn() && request.auth.uid == userId &&
+                        (!('role' in request.resource.data) || request.resource.data.role == 'teacher'));
       allow update: if isAdmin() ||
                        (isSignedIn() && request.auth.uid == userId &&
                         !('role' in request.resource.data.diff(resource.data).affectedKeys()));

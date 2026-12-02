@@ -1,6 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const state = vi.hoisted(() => ({ batches: [] as any[] }));
-vi.mock('../src/lib/firebase', () => ({ db: {}, auth: { currentUser: null } }));
+const state = vi.hoisted(() => ({
+  batches: [] as any[],
+  currentUser: null as any,
+}));
+vi.mock('../src/lib/firebase', () => ({
+  db: {},
+  auth: {
+    get currentUser() {
+      return state.currentUser;
+    },
+  },
+}));
 vi.mock('firebase/firestore', () => ({
   collection: vi.fn((_, name) => ({ collection: name })),
   doc: vi.fn((_, collection, id) => ({ collection, id })),
@@ -22,12 +32,13 @@ vi.mock('firebase/firestore', () => ({
     return batch;
   }),
 }));
-import { getDocs, setDoc } from 'firebase/firestore';
+import { getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { dbService } from '../src/lib/db';
 import { student } from './fixtures';
 beforeEach(() => {
   vi.clearAllMocks();
   state.batches.length = 0;
+  state.currentUser = null;
   localStorage.clear();
 });
 describe('cloud database regressions', () => {
@@ -76,5 +87,36 @@ describe('cloud database regressions', () => {
       'Kuota database habis',
     );
     expect(localStorage.getItem('raport_db_quota_exhausted')).toBeNull();
+  });
+  it('omits role and merges when updating an existing self user profile', async () => {
+    state.currentUser = { uid: 'uid-1', getIdTokenResult: vi.fn().mockResolvedValue({ claims: {} }) };
+    vi.mocked(getDoc).mockResolvedValueOnce({ exists: () => true } as any);
+    await dbService.saveUser({
+      id: 'uid-1',
+      username: 'ustadz',
+      fullname: 'Ustadz Ahmad',
+      role: 'teacher',
+      bio: 'Pengajar Fiqih',
+    });
+    expect(setDoc).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.not.objectContaining({ role: expect.anything() }),
+      { merge: true },
+    );
+  });
+  it('sets teacher role when creating a missing self user profile for non-admin', async () => {
+    state.currentUser = { uid: 'uid-2', getIdTokenResult: vi.fn().mockResolvedValue({ claims: {} }) };
+    vi.mocked(getDoc).mockResolvedValueOnce({ exists: () => false } as any);
+    await dbService.saveUser({
+      id: 'uid-2',
+      username: 'guru',
+      fullname: 'Ustadz Baru',
+      role: 'admin',
+    });
+    expect(setDoc).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ role: 'teacher' }),
+      { merge: true },
+    );
   });
 });

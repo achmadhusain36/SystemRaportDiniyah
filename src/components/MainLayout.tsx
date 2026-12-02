@@ -76,6 +76,8 @@ export default function MainLayout({
     addLog,
   } = useApp();
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
   const active = aliases[activeTab] || activeTab;
@@ -99,11 +101,27 @@ export default function MainLayout({
     setIsMobileMenuOpen(false);
     requestAnimationFrame(() => main.current?.focus());
   };
-  const exit = async () => {
-    if (!confirm('Keluar dari Sistem Rapor Diniyah?')) return;
-    if (currentUser)
-      await addLog('LOGOUT', 'Keluar dari sistem', currentUser.fullname);
-    await logout();
+  const exit = () => {
+    setIsMobileMenuOpen(false);
+    setLogoutConfirmOpen(true);
+  };
+  const confirmExit = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      if (currentUser) {
+        await addLog('LOGOUT', 'Keluar dari sistem', currentUser.fullname);
+      }
+    } catch {
+      // Audit log failures must never prevent logging out.
+    } finally {
+      try {
+        await logout();
+      } finally {
+        setIsLoggingOut(false);
+        setLogoutConfirmOpen(false);
+      }
+    }
   };
   const brand = (
     <div className="sidebar-brand">
@@ -164,7 +182,7 @@ export default function MainLayout({
           <CircleUserRound size={18} aria-hidden="true" />
           <span>Profil saya</span>
         </button>
-        <button className="nav-item logout-item" onClick={exit}>
+        <button type="button" className="nav-item logout-item" onClick={exit}>
           <LogOut size={18} />
           <span>Keluar akun</span>
         </button>
@@ -262,8 +280,8 @@ export default function MainLayout({
           isOpen={passwordOpen}
           onClose={() => setPasswordOpen(false)}
           currentUser={currentUser}
-          onSavePassword={async (password) => {
-            await updateUserPassword(password);
+          onSavePassword={async (newPassword, currentPassword) => {
+            await updateUserPassword(newPassword, currentPassword);
             await addLog(
               'UBAH_PASSWORD',
               'Memperbarui password akun',
@@ -271,6 +289,48 @@ export default function MainLayout({
             );
           }}
         />
+      )}
+      {logoutConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="logout-confirm-title"
+        >
+          <div className="bg-white rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden border border-slate-200 p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 shrink-0">
+                <LogOut size={20} />
+              </div>
+              <div>
+                <h3 id="logout-confirm-title" className="font-bold text-slate-900 text-sm">
+                  Keluar dari Sistem Rapor Diniyah?
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Anda perlu masuk kembali untuk mengakses data santri dan nilai.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={() => setLogoutConfirmOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-50 transition"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={confirmExit}
+                className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs shadow-sm transition disabled:opacity-50"
+              >
+                {isLoggingOut ? 'Keluar...' : 'Ya, Keluar'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

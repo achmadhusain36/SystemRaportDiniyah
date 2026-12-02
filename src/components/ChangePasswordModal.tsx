@@ -6,7 +6,7 @@ interface ChangePasswordModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: UserAccount;
-  onSavePassword: (newPassword: string) => Promise<void>;
+  onSavePassword: (newPassword: string, currentPassword: string) => Promise<void>;
 }
 
 export default function ChangePasswordModal({
@@ -15,6 +15,7 @@ export default function ChangePasswordModal({
   currentUser,
   onSavePassword
 }: ChangePasswordModalProps) {
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -23,10 +24,24 @@ export default function ChangePasswordModal({
 
   if (!isOpen) return null;
 
+  const handleClose = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setError('');
+    setSuccess(false);
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSuccess(false);
+
+    if (!currentPassword.trim()) {
+      setError('Password saat ini wajib diisi!');
+      return;
+    }
 
     if (newPassword.length < 6) {
       setError('Password baru minimal harus 6 karakter!');
@@ -40,10 +55,11 @@ export default function ChangePasswordModal({
 
     try {
       setIsSaving(true);
-      await onSavePassword(newPassword);
+      await onSavePassword(newPassword, currentPassword);
       setSuccess(true);
       setTimeout(() => {
         setSuccess(false);
+        setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
         onClose();
@@ -66,7 +82,7 @@ export default function ChangePasswordModal({
             <KeyRound size={20} className="text-emerald-300" />
             <h3 className="font-bold text-sm uppercase tracking-wider">Ubah Password Akun</h3>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-white/10 text-emerald-200">
+          <button type="button" onClick={handleClose} className="p-1 rounded-lg hover:bg-white/10 text-emerald-200">
             <X size={20} />
           </button>
         </div>
@@ -78,7 +94,7 @@ export default function ChangePasswordModal({
           </div>
 
           {error && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs flex items-center gap-2">
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs flex items-center gap-2" role="alert">
               <AlertCircle size={16} className="shrink-0 text-red-600" />
               <span>{error}</span>
             </div>
@@ -92,8 +108,22 @@ export default function ChangePasswordModal({
           )}
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 block">Password Baru</label>
+            <label htmlFor="modal-current-password" className="text-xs font-bold text-slate-700 block">Password Saat Ini</label>
             <input
+              id="modal-current-password"
+              type="password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Masukkan password saat ini"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="modal-new-password" className="text-xs font-bold text-slate-700 block">Password Baru</label>
+            <input
+              id="modal-new-password"
               type="password"
               required
               value={newPassword}
@@ -104,8 +134,9 @@ export default function ChangePasswordModal({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 block">Konfirmasi Password Baru</label>
+            <label htmlFor="modal-confirm-password" className="text-xs font-bold text-slate-700 block">Konfirmasi Password Baru</label>
             <input
+              id="modal-confirm-password"
               type="password"
               required
               value={confirmPassword}
@@ -118,7 +149,7 @@ export default function ChangePasswordModal({
           <div className="pt-2 flex justify-end gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-50 transition"
             >
               Batal

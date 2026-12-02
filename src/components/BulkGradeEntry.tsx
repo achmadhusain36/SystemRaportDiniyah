@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Save, HelpCircle, ArrowRight, Table, Copy, BookOpen } from 'lucide-react';
 import { Student, Subject, ClassTeacher, ClassSubject, UserAccount } from '../types';
+import { getManagedClasses } from '../utils/academic';
 
 interface BulkGradeEntryProps {
   students: Student[];
@@ -40,10 +41,10 @@ export default function BulkGradeEntry({
   // References for keyboard navigation
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  // Filter classes managed by the teacher or show all for admin
-  const managedClasses = teachers
-    .filter(t => userRole === 'admin' || t.waliKelas.toLowerCase() === currentUser?.fullname?.toLowerCase())
-    .map(t => t.kelas);
+  const managedClasses =
+    userRole === 'admin'
+      ? teachers.map(t => t.kelas)
+      : getManagedClasses(teachers, currentUser?.fullname);
 
   // Filter students in the active term and selected class
   const activeTermStudents = students.filter(st =>

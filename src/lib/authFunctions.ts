@@ -1,5 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
-import { functions } from './firebase';
+import { createUserWithEmailAndPassword, signOut, updateProfile } from 'firebase/auth';
+import { functions, getSecondaryAuth } from './firebase';
 import { UserAccount } from '../types';
 
 const createStaffAccountFn = httpsCallable<
@@ -46,6 +47,39 @@ export async function createStaffAccount(
       email: authEmail
     };
   } catch (err: any) {
+    const code = String(err?.code || '');
+    const isUnavailable =
+      code.includes('not-found') ||
+      code.includes('unavailable') ||
+      code.includes('unimplemented') ||
+      code.includes('internal');
+
+    if (isUnavailable) {
+      const secondaryAuth = getSecondaryAuth();
+      try {
+        const credential = await createUserWithEmailAndPassword(
+          secondaryAuth,
+          authEmail,
+          password,
+        );
+        await updateProfile(credential.user, { displayName: fullname });
+        return {
+          id: credential.user.uid,
+          fullname,
+          username: cleanUsername,
+          role,
+          email: authEmail,
+        };
+      } catch (authErr: any) {
+        if (authErr?.code === 'auth/email-already-in-use') {
+          throw new Error(`Email ${authEmail} sudah terdaftar di Firebase Authentication.`);
+        }
+        throw new Error(authErr?.message || 'Gagal membuat akun baru di Firebase Authentication.');
+      } finally {
+        await signOut(secondaryAuth).catch(() => {});
+      }
+    }
+
     console.error("Gagal membuat akun via Cloud Function:", err);
     throw new Error(err.message || 'Gagal membuat akun. Pastikan Cloud Functions sudah di-deploy dan project Firebase aktif.');
   }

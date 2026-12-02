@@ -9,6 +9,7 @@ interface UserManagerProps {
   onDeleteUser: (id: string) => Promise<void>;
   onUpdatePassword: (id: string, newPassword: string) => Promise<void>;
   onUpdateEmail: (id: string, email: string) => Promise<void>;
+  onUpdateRole?: (id: string, role: 'admin' | 'teacher') => Promise<void>;
   useCloudSync?: boolean;
   onSyncAllUsersToCloud?: () => Promise<void>;
 }
@@ -20,6 +21,7 @@ export default function UserManager({
   onDeleteUser,
   onUpdatePassword,
   onUpdateEmail,
+  onUpdateRole,
   useCloudSync = false,
   onSyncAllUsersToCloud
 }: UserManagerProps) {
@@ -32,20 +34,31 @@ export default function UserManager({
   const [tempPassword, setTempPassword] = useState('');
   const [editingEmailUserId, setEditingEmailUserId] = useState<string | null>(null);
   const [tempEmail, setTempEmail] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFeedback(null);
     if (!fullname || !username || !password) {
-      alert("Harap lengkapi seluruh field!");
+      setFeedback({ type: 'error', message: 'Harap lengkapi seluruh field wajib!' });
       return;
     }
 
-    await onAddUser(fullname, username, role, password, email.trim() || undefined);
-    setFullname('');
-    setUsername('');
-    setPassword('');
-    setEmail('');
-    setRole('teacher');
+    setIsCreating(true);
+    try {
+      await onAddUser(fullname, username, role, password, email.trim() || undefined);
+      setFeedback({ type: 'success', message: `Akun ${username} berhasil dibuat.` });
+      setFullname('');
+      setUsername('');
+      setPassword('');
+      setEmail('');
+      setRole('teacher');
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.message || 'Gagal membuat akun baru.' });
+    } finally {
+      setIsCreating(false);
+    }
   };
 
   return (
@@ -171,11 +184,25 @@ export default function UserManager({
               </select>
             </div>
 
+            {feedback && (
+              <div
+                role="alert"
+                className={`p-3 rounded-lg text-xs font-bold border ${
+                  feedback.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-red-50 border-red-200 text-red-800'
+                }`}
+              >
+                {feedback.message}
+              </div>
+            )}
+
             <button
               type="submit"
-              className="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-2.5 rounded-lg shadow-sm transition"
+              disabled={isCreating}
+              className="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-2.5 rounded-lg shadow-sm transition disabled:opacity-50"
             >
-              Simpan Akun Guru
+              {isCreating ? 'Menyimpan...' : 'Simpan Akun Guru'}
             </button>
           </form>
         </div>
@@ -323,13 +350,36 @@ export default function UserManager({
                       )}
                     </td>
                     <td className="p-4 text-center">
-                      <span className={`inline-block text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase ${
-                        u.role === 'admin' 
-                          ? 'bg-rose-50 border border-rose-200 text-rose-700' 
-                          : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
-                      }`}>
-                        {u.role === 'admin' ? 'Administrator' : 'Ustadz / Wali'}
-                      </span>
+                      {onUpdateRole && u.id !== currentUser.id ? (
+                        <select
+                          aria-label={`Hak akses ${u.fullname}`}
+                          value={u.role}
+                          onChange={async (e) => {
+                            const nextRole = e.target.value as 'admin' | 'teacher';
+                            try {
+                              await onUpdateRole(u.id, nextRole);
+                            } catch (err: any) {
+                              setFeedback({ type: 'error', message: err?.message || 'Gagal mengubah hak akses.' });
+                            }
+                          }}
+                          className={`text-[10px] font-extrabold px-2 py-1 rounded-full uppercase border outline-none cursor-pointer ${
+                            u.role === 'admin'
+                              ? 'bg-rose-50 border-rose-200 text-rose-700'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          }`}
+                        >
+                          <option value="teacher">Ustadz / Wali</option>
+                          <option value="admin">Administrator</option>
+                        </select>
+                      ) : (
+                        <span className={`inline-block text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase ${
+                          u.role === 'admin' 
+                            ? 'bg-rose-50 border border-rose-200 text-rose-700' 
+                            : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                        }`}>
+                          {u.role === 'admin' ? 'Administrator' : 'Ustadz / Wali'}
+                        </span>
+                      )}
                     </td>
                     <td className="p-4 text-center">
                       {u.id === currentUser.id ? (

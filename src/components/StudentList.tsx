@@ -3,6 +3,7 @@ import { Search, Printer, Edit2, Trash2, FileText, Plus, UserCheck, ChevronDown,
 import * as XLSX from 'xlsx';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Student, ClassTeacher, Subject, UserAccount, ClassSubject, SystemSettings } from '../types';
+import { getManagedClasses } from '../utils/academic';
 const defaultLogo = "/logo.svg";
 
 interface StudentListProps {
@@ -82,9 +83,7 @@ export default function StudentList({
     return new Date().toLocaleDateString('id-ID', {day: 'numeric', month: 'long', year: 'numeric'});
   });
 
-  const managedClasses = teachers
-    .filter(t => t.waliKelas.toLowerCase() === currentUser?.fullname?.toLowerCase())
-    .map(t => t.kelas);
+  const managedClasses = getManagedClasses(teachers, currentUser?.fullname);
 
   const hasManagedClasses = userRole === 'admin' || managedClasses.length > 0;
 

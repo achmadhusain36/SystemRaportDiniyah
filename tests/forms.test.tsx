@@ -9,6 +9,9 @@ import { describe, expect, it, vi } from 'vitest';
 import StudentForm from '../src/components/StudentForm';
 import BulkGradeEntry from '../src/components/BulkGradeEntry';
 import SettingsManager from '../src/components/SettingsManager';
+import MyProfile from '../src/components/MyProfile';
+import ChangePasswordModal from '../src/components/ChangePasswordModal';
+import * as imageCompressor from '../src/utils/imageCompressor';
 import { student, subjects, mappings, settings } from './fixtures';
 
 describe('save feedback', () => {
@@ -26,6 +29,8 @@ describe('save feedback', () => {
         onCancel={vi.fn()}
       />,
     );
+    const akhlakInput = screen.getByLabelText('Nilai Akhlak') as HTMLInputElement;
+    expect(akhlakInput.required).toBe(false);
     fireEvent.submit(container.querySelector('form')!);
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
@@ -38,6 +43,128 @@ describe('save feedback', () => {
         .hasAttribute('disabled'),
     ).toBe(false);
   });
+
+  it('compresses uploaded student photo to 300x400 quality 0.7 before saving', async () => {
+    const compressSpy = vi
+      .spyOn(imageCompressor, 'compressBase64Image')
+      .mockResolvedValue('data:image/jpeg;base64,compressed');
+    const save = vi.fn().mockResolvedValue(undefined);
+    const originalFileReader = globalThis.FileReader;
+    class MockFileReader {
+      result: string | ArrayBuffer | null = 'data:image/jpeg;base64,raw-large-image';
+      onloadend: null | (() => void) = null;
+      onerror: null | (() => void) = null;
+      readAsDataURL() {
+        this.onloadend?.();
+      }
+    }
+    globalThis.FileReader = MockFileReader as unknown as typeof FileReader;
+
+    try {
+      const { container } = render(
+        <StudentForm
+          student={student}
+          subjects={subjects}
+          classSubjects={mappings}
+          availableClasses={['Kubro Awal']}
+          currentTahunAjaran={settings.tahunAjaran}
+          currentSemester={settings.semester}
+          onSave={save}
+          onCancel={vi.fn()}
+        />,
+      );
+      const fileInput = container.querySelector('#student-photo-file') as HTMLInputElement;
+      const file = new File(['dummy'], 'photo.jpg', { type: 'image/jpeg' });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+
+      await waitFor(() =>
+        expect(compressSpy).toHaveBeenCalledWith(
+          'data:image/jpeg;base64,raw-large-image',
+          300,
+          400,
+          0.7,
+        ),
+      );
+      fireEvent.submit(container.querySelector('form')!);
+      await waitFor(() => expect(save).toHaveBeenCalled());
+      expect(save.mock.calls[0][0].foto).toBe('data:image/jpeg;base64,compressed');
+    } finally {
+      globalThis.FileReader = originalFileReader;
+      compressSpy.mockRestore();
+    }
+  });
+
+  it('always renders current password field in MyProfile and submits all credentials', async () => {
+    const updatePassword = vi.fn().mockResolvedValue(undefined);
+    render(
+      <MyProfile
+        currentUser={{
+          id: 'u1',
+          username: 'halim',
+          fullname: 'Abdul Halim',
+          role: 'teacher',
+        }}
+        teachers={[{ kelas: 'Kubro Awal', waliKelas: 'Ustadz H. Abdul Halim, Lc.' }]}
+        students={[student]}
+        onUpdateProfile={vi.fn()}
+        onUpdatePassword={updatePassword}
+      />,
+    );
+
+    expect(screen.getByText('Kubro Awal')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Password Saat Ini'), {
+      target: { value: 'oldpass123' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Minimal 6 karakter'), {
+      target: { value: 'newpass123' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Ketik ulang password baru'), {
+      target: { value: 'newpass123' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ubah Password Kredensial' }),
+    );
+    await waitFor(() =>
+      expect(updatePassword).toHaveBeenCalledWith(
+        'u1',
+        'newpass123',
+        'oldpass123',
+      ),
+    );
+  });
+
+  it('requires current password in ChangePasswordModal and forwards it on save', async () => {
+    const onSavePassword = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ChangePasswordModal
+        isOpen={true}
+        onClose={vi.fn()}
+        currentUser={{
+          id: 'u1',
+          username: 'halim',
+          fullname: 'Abdul Halim',
+          role: 'teacher',
+        }}
+        onSavePassword={onSavePassword}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Password Saat Ini'), {
+      target: { value: 'oldpass123' },
+    });
+    fireEvent.change(screen.getByLabelText('Password Baru'), {
+      target: { value: 'newpass123' },
+    });
+    fireEvent.change(screen.getByLabelText('Konfirmasi Password Baru'), {
+      target: { value: 'newpass123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Password' }));
+
+    await waitFor(() =>
+      expect(onSavePassword).toHaveBeenCalledWith('newpass123', 'oldpass123'),
+    );
+  });
+
   it('waits for a bulk save and submits only the selected class and period', async () => {
     let resolve!: () => void;
     const save = vi.fn(

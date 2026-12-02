@@ -2,6 +2,7 @@ import React, { useState, ChangeEvent, FormEvent } from 'react';
 import { User, Phone, Mail, FileText, MapPin, AlignLeft, ShieldCheck, KeyRound, Image as ImageIcon, CheckCircle, Award } from 'lucide-react';
 import { UserAccount, ClassTeacher, Student } from '../types';
 import { compressBase64Image } from '../utils/imageCompressor';
+import { getManagedClasses } from '../utils/academic';
 
 interface MyProfileProps {
   currentUser: UserAccount;
@@ -37,10 +38,11 @@ export default function MyProfile({
   // Status message states
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [passwordStatus, setPasswordStatus] = useState<{ success: boolean; message: string } | null>(null);
 
   // Find classes where this user is the Wali Kelas
-  const myClasses = teachers.filter(t => t.waliKelas.toLowerCase() === currentUser.fullname.toLowerCase()).map(t => t.kelas);
+  const myClasses = getManagedClasses(teachers, currentUser.fullname);
   
   // Calculate total students under this user's supervision (Wali Kelas)
   const supervisedStudentsCount = students.filter(s => myClasses.includes(s.kelas)).length;
@@ -64,12 +66,13 @@ export default function MyProfile({
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
     if (!fullname.trim()) {
-      alert("Nama Lengkap tidak boleh kosong!");
+      setSaveError("Nama Lengkap tidak boleh kosong!");
       return;
     }
 
     setIsSaving(true);
     setSaveSuccess(false);
+    setSaveError('');
 
     try {
       const updatedUser: UserAccount = {
@@ -89,7 +92,11 @@ export default function MyProfile({
       setTimeout(() => setSaveSuccess(false), 5000);
     } catch (err) {
       console.error(err);
-      alert("Gagal memperbarui profil di server.");
+      setSaveError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Gagal memperbarui profil di server."
+      );
     } finally {
       setIsSaving(false);
     }
@@ -119,8 +126,14 @@ export default function MyProfile({
       await onUpdatePassword(currentUser.id, newPass, currentPass);
       setPasswordStatus({ success: true, message: 'Password berhasil diperbarui!' });
       setCurrentPass(''); setNewPass(''); setConfirmPass('');
-    } catch {
-      setPasswordStatus({ success: false, message: 'Password belum berubah. Periksa password saat ini dan koneksi, atau masuk kembali.' });
+    } catch (err) {
+      setPasswordStatus({
+        success: false,
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : 'Password belum berubah. Periksa password saat ini dan koneksi, atau masuk kembali.',
+      });
     } finally { setChangingPassword(false); }
   };
 
@@ -263,6 +276,12 @@ export default function MyProfile({
               Detail Informasi Personal
             </h3>
 
+            {saveError && (
+              <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-xs text-red-900 font-bold" role="alert">
+                {saveError}
+              </div>
+            )}
+
             {saveSuccess && (
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs text-emerald-900 flex items-center gap-2.5 animate-fade-in">
                 <CheckCircle size={18} className="text-emerald-800 shrink-0" />
@@ -404,22 +423,21 @@ export default function MyProfile({
             )}
 
             <form onSubmit={handleChangePasswordSubmit} className="space-y-4 text-sm">
-              {currentUser.password && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500 block">Password Saat Ini</label>
-                  <div className="relative">
-                    <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="password"
-                      required
-                      value={currentPass}
-                      onChange={(e) => setCurrentPass(e.target.value)}
-                      placeholder="******"
-                      className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 font-mono transition"
-                    />
-                  </div>
+              <div className="space-y-1.5">
+                <label htmlFor="profile-current-password" className="text-xs font-bold text-slate-500 block">Password Saat Ini</label>
+                <div className="relative">
+                  <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="profile-current-password"
+                    type="password"
+                    required
+                    value={currentPass}
+                    onChange={(e) => setCurrentPass(e.target.value)}
+                    placeholder="******"
+                    className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 font-mono transition"
+                  />
                 </div>
-              )}
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5">

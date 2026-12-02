@@ -384,10 +384,25 @@ const rawDbService = {
   async saveUser(user: UserAccount): Promise<void> {
     const docPath = `${USERS_COLL}/${user.id}`;
     try {
-      const userToSave = { ...user };
+      const userToSave: Record<string, any> = { ...user };
       delete userToSave.password; // Do not store passwords in Firestore document
       const docRef = doc(db, USERS_COLL, user.id);
-      await setDoc(docRef, sanitizeForFirestore(userToSave));
+      const isSelfUpdate = auth.currentUser?.uid === user.id;
+      if (isSelfUpdate) {
+        const existingSnap = await getDoc(docRef);
+        if (existingSnap.exists()) {
+          delete userToSave.role;
+        } else {
+          const token = await auth.currentUser?.getIdTokenResult?.();
+          const isBootstrappedOwner =
+            auth.currentUser?.email?.toLowerCase() === 'emhaainunnajib36@gmail.com' &&
+            auth.currentUser?.emailVerified === true;
+          if (token?.claims?.admin !== true && !isBootstrappedOwner) {
+            userToSave.role = 'teacher';
+          }
+        }
+      }
+      await setDoc(docRef, sanitizeForFirestore(userToSave), { merge: true });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, docPath);
     }

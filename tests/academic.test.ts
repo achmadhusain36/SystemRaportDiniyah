@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   enrollNextTerm,
+  getManagedClasses,
   gradeSummary,
   inTerm,
+  isWaliKelasMatch,
+  normalizeTeacherName,
   subjectsForClass,
 } from '../src/utils/academic';
 import { settings, student, subjects, mappings } from './fixtures';
@@ -46,5 +49,43 @@ describe('academic periods', () => {
         next,
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe('relaxed wali kelas matching', () => {
+  it('strips academic and religious titles when normalizing teacher names', () => {
+    expect(normalizeTeacherName('Ustadz H. Abdul Halim, Lc.')).toBe(
+      'abdul halim',
+    );
+    expect(normalizeTeacherName('Ustadzah Siti Aminah, S.Pd.I')).toBe(
+      'siti aminah',
+    );
+    expect(normalizeTeacherName('Dr. Rahmat Hidayat, M.Pd.')).toBe(
+      'rahmat hidayat',
+    );
+  });
+
+  it('matches names across title changes and safe partial forms without false positives', () => {
+    expect(
+      isWaliKelasMatch('Ustadz H. Abdul Halim, Lc.', 'Abdul Halim'),
+    ).toBe(true);
+    expect(
+      isWaliKelasMatch('Ustadz M. Farhan, S.Pd.', 'Muhammad Farhan'),
+    ).toBe(true);
+    expect(isWaliKelasMatch('Ustadz M. Farhan, S.Pd.', 'Farhan')).toBe(true);
+    expect(isWaliKelasMatch('Ustadz Ahmad Fauzi, S.Pd.', 'Ahmad Rifai')).toBe(
+      false,
+    );
+    expect(isWaliKelasMatch('Halim', 'Ali')).toBe(false);
+  });
+
+  it('returns managed classes for a teacher regardless of titles', () => {
+    const teachers = [
+      { kelas: 'Kubro Awal', waliKelas: 'Ustadz H. Abdul Halim, Lc.' },
+      { kelas: 'Kubro Tsani', waliKelas: 'Ustadz Dr. Rahmat Hidayat' },
+    ];
+    expect(getManagedClasses(teachers, 'Abdul Halim, M.Pd.I')).toEqual([
+      'Kubro Awal',
+    ]);
   });
 });

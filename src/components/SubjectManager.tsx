@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { BookOpen, Plus, Trash2, PlusCircle, CheckCircle, HelpCircle } from 'lucide-react';
 import { Subject, ClassSubject, ClassTeacher, UserAccount } from '../types';
+import { getManagedClasses } from '../utils/academic';
 
 interface SubjectManagerProps {
   subjects: Subject[];
@@ -32,9 +33,7 @@ export default function SubjectManager({
   onClearGlobalSubjects
 }: SubjectManagerProps) {
   // Determine classes managed by this teacher
-  const managedClasses = teachers
-    .filter(t => t.waliKelas.toLowerCase() === currentUser?.fullname.toLowerCase())
-    .map(t => t.kelas);
+  const managedClasses = getManagedClasses(teachers, currentUser?.fullname);
 
   const isAdmin = userRole === 'admin';
   const classOptions = isAdmin ? allClasses : managedClasses;
