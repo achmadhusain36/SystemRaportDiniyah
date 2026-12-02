@@ -64,7 +64,14 @@ export default function MainLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { currentUser, logout, updateUserPassword } = useAuth();
+  const {
+    firebaseUser,
+    currentUser,
+    logout,
+    updateUserPassword,
+    refreshAuthClaims,
+    sendOwnerVerification,
+  } = useAuth();
   const {
     activeTab,
     setActiveTab,
@@ -78,6 +85,7 @@ export default function MainLayout({
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [verificationMsg, setVerificationMsg] = useState('');
   const drawer = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
   const active = aliases[activeTab] || activeTab;
@@ -268,6 +276,55 @@ export default function MainLayout({
           </div>
         </header>
         <main id="main-content" ref={main} tabIndex={-1} className="app-main">
+          {firebaseUser?.email?.toLowerCase() === 'emhaainunnajib36@gmail.com' &&
+            !firebaseUser.emailVerified &&
+            !isAdmin && (
+              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <strong className="block font-bold">
+                    Verifikasi email diperlukan untuk mengaktifkan hak Administrator
+                  </strong>
+                  <span className="text-amber-800">
+                    {verificationMsg ||
+                      'Kirim email verifikasi ke emhaainunnajib36@gmail.com lalu klik link verifikasi, kemudian tekan Muat ulang status.'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {sendOwnerVerification && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await sendOwnerVerification();
+                          setVerificationMsg(
+                            'Email verifikasi telah dikirim. Cek kotak masuk/spam Anda, lalu klik Muat ulang status.',
+                          );
+                        } catch {
+                          setVerificationMsg(
+                            'Gagal mengirim email verifikasi. Coba beberapa saat lagi.',
+                          );
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold"
+                    >
+                      Kirim Verifikasi
+                    </button>
+                  )}
+                  {refreshAuthClaims && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await refreshAuthClaims();
+                        setVerificationMsg('Status akun telah dimuat ulang.');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100"
+                    >
+                      Muat ulang status
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           {children}
         </main>
         <footer className="app-footer">

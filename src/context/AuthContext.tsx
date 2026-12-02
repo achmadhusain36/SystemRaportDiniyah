@@ -14,6 +14,7 @@ import {
   updatePassword,
   EmailAuthProvider,
   reauthenticateWithCredential,
+  sendEmailVerification,
   User as FirebaseUser,
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
@@ -38,6 +39,7 @@ interface AuthContextType {
   ) => Promise<void>;
   setCurrentUser: React.Dispatch<React.SetStateAction<UserAccount | null>>;
   refreshAuthClaims: () => Promise<void>;
+  sendOwnerVerification?: () => Promise<void>;
 }
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function usernameToEmail(input: string) {
@@ -149,7 +151,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Login Google belum diaktifkan pada proyek Firebase.');
       }
       if (code === 'auth/unauthorized-domain') {
-        throw new Error('Domain aplikasi belum diizinkan pada pengaturan Authentication Firebase.');
+        const host =
+          typeof window !== 'undefined' ? window.location.hostname : '';
+        throw new Error(
+          `Domain "${host}" belum ditambahkan ke Authorized domains di Firebase Authentication. Tambahkan domain tersebut di Firebase Console → Authentication → Settings → Authorized domains, atau masuk menggunakan Email & Password.`,
+        );
       }
       if (code === 'auth/network-request-failed') {
         throw new Error('Koneksi terputus. Periksa jaringan Anda dan coba lagi.');
@@ -205,8 +211,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
   const refreshAuthClaims = async () => {
     if (!auth.currentUser) return;
+    await auth.currentUser.reload();
     await auth.currentUser.getIdToken(true);
+    setFirebaseUser(auth.currentUser);
     setCurrentUser(await resolveProfile(auth.currentUser));
+  };
+  const sendOwnerVerification = async () => {
+    if (!auth.currentUser) return;
+    await sendEmailVerification(auth.currentUser);
   };
   return (
     <AuthContext.Provider
@@ -221,6 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         updateUserPassword,
         setCurrentUser,
         refreshAuthClaims,
+        sendOwnerVerification,
       }}
     >
       {children}
