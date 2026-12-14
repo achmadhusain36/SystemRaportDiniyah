@@ -218,7 +218,7 @@ export default function StudentForm({
                   required
                   value={tahunAjaran}
                   onChange={(e) => setTahunAjaran(e.target.value)}
-                  placeholder="Contoh: 2025/2026"
+                  placeholder="Contoh: 2026/2027"
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>

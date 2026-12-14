@@ -44,6 +44,11 @@ export default function SettingsManager({
   const [tahunAjaran, setTahunAjaran] = useState(settings.tahunAjaran);
   const [semester, setSemester] = useState<'Ganjil' | 'Genap'>(settings.semester);
 
+  React.useEffect(() => {
+    setTahunAjaran(settings.tahunAjaran);
+    setSemester(settings.semester);
+  }, [settings.tahunAjaran, settings.semester]);
+
   // Base64 file holders
   const [logoSekolah, setLogoSekolah] = useState(settings.logoSekolah || '');
   const [kopSurat, setKopSurat] = useState(settings.kopSurat || '');
@@ -203,7 +208,7 @@ export default function SettingsManager({
                     required
                     value={tahunAjaran}
                     onChange={(e) => setTahunAjaran(e.target.value)}
-                    placeholder="Contoh: 2025/2026"
+                    placeholder="Contoh: 2026/2027"
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>

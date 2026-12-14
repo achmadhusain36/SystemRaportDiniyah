@@ -14,6 +14,7 @@ export interface ClassSubject {
 export interface ClassTeacher {
   kelas: string;
   waliKelas: string;
+  email?: string;
 }
 
 export interface Student {

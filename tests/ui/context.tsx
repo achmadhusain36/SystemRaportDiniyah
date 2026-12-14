@@ -6,7 +6,8 @@ const classes = [
   'Sughro Awal Putri',
   'Sughro Tsani Putra',
   'Sughro Tsani Putri',
-  'Kubro Awal',
+  'Kubro Awal Putra',
+  'Kubro Awal Putri',
   'Kubro Tsani',
   "Ma'had Aly",
 ];
@@ -19,7 +20,7 @@ export function PreviewProvider({ children }: { children: React.ReactNode }) {
       id: 'example-' + i,
       nis: String(i + 1).padStart(3, '0'),
       nama: 'Santri Contoh ' + String(i + 1).padStart(2, '0'),
-      kelas: classes[i % 7],
+      kelas: classes[i % classes.length],
       grades: i % 3 === 0 ? { 1: 84, 2: 90 } : { 1: 65 + (i % 30) },
     })),
   );

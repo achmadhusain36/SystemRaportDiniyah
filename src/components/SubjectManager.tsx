@@ -33,7 +33,7 @@ export default function SubjectManager({
   onClearGlobalSubjects
 }: SubjectManagerProps) {
   // Determine classes managed by this teacher
-  const managedClasses = getManagedClasses(teachers, currentUser?.fullname);
+  const managedClasses = getManagedClasses(teachers, currentUser?.fullname, currentUser?.email);
 
   const isAdmin = userRole === 'admin';
   const classOptions = isAdmin ? allClasses : managedClasses;

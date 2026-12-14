@@ -42,7 +42,7 @@ export default function MyProfile({
   const [passwordStatus, setPasswordStatus] = useState<{ success: boolean; message: string } | null>(null);
 
   // Find classes where this user is the Wali Kelas
-  const myClasses = getManagedClasses(teachers, currentUser.fullname);
+  const myClasses = getManagedClasses(teachers, currentUser.fullname, currentUser.email);
   
   // Calculate total students under this user's supervision (Wali Kelas)
   const supervisedStudentsCount = students.filter(s => myClasses.includes(s.kelas)).length;

@@ -64,6 +64,7 @@ export function validateClassTeacher(data: any): ClassTeacher {
   return {
     kelas: String(data.kelas || ''),
     waliKelas: String(data.waliKelas || ''),
+    email: data.email ? String(data.email).trim() : undefined,
   };
 }
 
@@ -76,7 +77,7 @@ export function validateSystemSettings(data: any): SystemSettings {
     namaKepala: String(data.namaKepala || ''),
     tempatRaport: String(data.tempatRaport || 'Pringsewu'),
     tanggalRaport: String(data.tanggalRaport || ''),
-    tahunAjaran: String(data.tahunAjaran || '2025/2026'),
+    tahunAjaran: String(data.tahunAjaran || '2026/2027'),
     semester: data.semester === 'Genap' ? 'Genap' : 'Ganjil',
     logoSekolah: String(data.logoSekolah || ''),
     kopSurat: String(data.kopSurat || ''),

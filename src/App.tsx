@@ -19,12 +19,18 @@ import {
   resetStaffPassword,
   deleteStaffAccount,
 } from './lib/authFunctions';
-import { INITIAL_CLASSES } from './utils/initialData';
+import { INITIAL_CLASSES, INITIAL_TEACHERS } from './utils/initialData';
 import { UserAccount } from './types';
 import { Loader2 } from 'lucide-react';
 import ClassList from './components/ClassList';
 import AppNotice from './components/AppNotice';
-import { enrollNextTerm, getManagedClasses, inTerm } from './utils/academic';
+import {
+  buildRosterOverhaulClassSubjects,
+  enrollNextTerm,
+  getManagedClasses,
+  inTerm,
+  needsRosterOverhaul,
+} from './utils/academic';
 import { parseAcademicBackup } from './utils/backup';
 
 function MainApp() {
@@ -73,6 +79,10 @@ function MainApp() {
     setUseCloudSync,
     refreshUsersFromCloud,
   } = useApp();
+  const [autoOpenPromo, setAutoOpenPromo] = React.useState(false);
+  const [applyingOverhaul, setApplyingOverhaul] = React.useState(false);
+  const [overhaulNotice, setOverhaulNotice] = React.useState('');
+  const [dismissOverhaulBanner, setDismissOverhaulBanner] = React.useState(false);
 
   if (isLoadingAuth || (isLoggedIn && isLoading)) {
     return (
@@ -129,7 +139,7 @@ function MainApp() {
     );
     setActiveTab('raport-print');
   };
-  const managedClasses = getManagedClasses(teachers, currentUser.fullname);
+  const managedClasses = getManagedClasses(teachers, currentUser.fullname, currentUser.email);
   const assertCanEdit = (list: { kelas: string }[]) => {
     if (currentUser.role === 'admin') return;
     if (settings.nilaiRaportSelesai)
@@ -163,8 +173,116 @@ function MainApp() {
     : null;
   const isAdmin = currentUser.role === 'admin';
 
+  const handleApplyRosterOverhaul = async () => {
+    for (const teacher of INITIAL_TEACHERS) {
+      await saveTeacher(teacher);
+    }
+    if (teachers.some((t) => t.kelas === 'Kubro Awal')) {
+      await deleteTeacher('Kubro Awal');
+    }
+    const nextMappings = buildRosterOverhaulClassSubjects(classSubjects);
+    if (nextMappings.length !== classSubjects.length) {
+      await saveClassSubjects(nextMappings);
+    }
+    await addLog(
+      'PEROMBAKAN_WALI_KELAS',
+      'Menerapkan perombakan 8 tingkatan kelas, wali kelas, dan email login',
+      currentUser.fullname,
+    );
+  };
+
   return (
     <MainLayout>
+      {isAdmin && overhaulNotice && (
+        <div role="status" className="mb-4 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-bold flex items-center justify-between gap-3">
+          <span>{overhaulNotice}</span>
+          <button
+            type="button"
+            onClick={() => setOverhaulNotice('')}
+            className="text-xs text-emerald-700 hover:underline cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+      {isAdmin && (needsRosterOverhaul(teachers) || settings.tahunAjaran !== '2026/2027') && !dismissOverhaulBanner && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-sm">
+          <div className="space-y-1">
+            <div className="text-sm font-extrabold text-amber-950">
+              Pembaruan Tahun Ajaran 2026/2027 &amp; Perombakan Wali Kelas
+            </div>
+            <p className="text-xs text-amber-900">
+              {settings.tahunAjaran !== '2026/2027'
+                ? `Tahun ajaran aktif saat ini masih ${settings.tahunAjaran}. Aktifkan TA 2026/2027, terapkan susunan 8 wali kelas terbaru, dan naikkan kelas santri secara otomatis.`
+                : 'Terapkan susunan 8 kelas & wali kelas terbaru beserta email loginnya, lalu naikkan kelas santri secara otomatis.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {needsRosterOverhaul(teachers) && (
+              <button
+                type="button"
+                disabled={applyingOverhaul}
+                onClick={async () => {
+                  setApplyingOverhaul(true);
+                  try {
+                    await handleApplyRosterOverhaul();
+                    setOverhaulNotice('Susunan 8 kelas dan wali kelas terbaru berhasil diterapkan.');
+                  } finally {
+                    setApplyingOverhaul(false);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {applyingOverhaul ? 'Menerapkan...' : 'Terapkan Wali Kelas Baru'}
+              </button>
+            )}
+            {settings.tahunAjaran !== '2026/2027' && (
+              <button
+                type="button"
+                disabled={applyingOverhaul}
+                onClick={async () => {
+                  setApplyingOverhaul(true);
+                  try {
+                    await saveSettings({
+                      ...settings,
+                      tahunAjaran: '2026/2027',
+                      nilaiRaportSelesai: false,
+                    });
+                    await addLog(
+                      'GANTI_TAHUN_AJARAN',
+                      'Mengaktifkan Tahun Ajaran 2026/2027',
+                      currentUser.fullname,
+                    );
+                    setOverhaulNotice('Tahun Ajaran aktif berhasil diperbarui ke 2026/2027.');
+                  } finally {
+                    setApplyingOverhaul(false);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Aktifkan TA 2026/2027
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setAutoOpenPromo(true);
+                setActiveTab('santri');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+            >
+              Naikkan Kelas Otomatis
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissOverhaulBanner(true)}
+              className="px-2.5 py-2 rounded-xl text-xs font-bold text-amber-800 hover:bg-amber-100 cursor-pointer"
+            >
+              Nanti
+            </button>
+          </div>
+        </div>
+      )}
       {activeTab === 'kelas' && <ClassList onPrintClass={printClass} />}
       {activeTab === 'dashboard' && (
         <Dashboard
@@ -268,6 +386,16 @@ function MainApp() {
               currentUser.fullname,
             );
           }}
+          onUpdateSettings={async (nextSettings) => {
+            await saveSettings(nextSettings);
+            await addLog(
+              'GANTI_SEMESTER',
+              `Mengaktifkan periode ${nextSettings.semester} ${nextSettings.tahunAjaran} setelah kenaikan kelas`,
+              currentUser.fullname,
+            );
+          }}
+          autoOpenPromo={autoOpenPromo}
+          onPromoModalOpened={() => setAutoOpenPromo(false)}
         />
       )}
 
@@ -406,16 +534,16 @@ function MainApp() {
         <TeacherManager
           teachers={teachers}
           allClasses={INITIAL_CLASSES}
-          onAddTeacher={async (kelas, waliKelas) => {
-            await saveTeacher({ kelas, waliKelas });
+          onAddTeacher={async (kelas, waliKelas, email) => {
+            await saveTeacher({ kelas, waliKelas, email });
             await addLog(
               'TAMBAH_WALI_KELAS',
               `Menetapkan ${waliKelas} sebagai wali kelas ${kelas}`,
               currentUser.fullname,
             );
           }}
-          onUpdateTeacher={async (kelas, waliKelas) => {
-            await saveTeacher({ kelas, waliKelas });
+          onUpdateTeacher={async (kelas, waliKelas, email) => {
+            await saveTeacher({ kelas, waliKelas, email });
             await addLog(
               'UPDATE_WALI_KELAS',
               `Memperbarui wali kelas ${kelas}`,
@@ -430,6 +558,7 @@ function MainApp() {
               currentUser.fullname,
             );
           }}
+          onApplyRosterOverhaul={handleApplyRosterOverhaul}
         />
       )}
 

@@ -1,9 +1,14 @@
-import { useState, ChangeEvent } from 'react';
-import { Search, Printer, Edit2, Trash2, FileText, Plus, UserCheck, ChevronDown, ChevronUp, Download, Upload, GraduationCap, History } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { useState, useEffect, ChangeEvent } from 'react';
+import { Search, Printer, Edit2, Trash2, FileText, Plus, UserCheck, ChevronDown, ChevronUp, Download, Upload, GraduationCap, History, FileSpreadsheet } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Student, ClassTeacher, Subject, UserAccount, ClassSubject, SystemSettings } from '../types';
-import { getManagedClasses } from '../utils/academic';
+import { getManagedClasses, getNextAcademicYear, getNextClassLevel, GRADUATED_CLASS, promoteAllStudents } from '../utils/academic';
+import { INITIAL_CLASSES } from '../utils/initialData';
+import {
+  downloadNewStudentsFormExcel,
+  downloadStudentsExcel,
+  parseStudentsExcel,
+} from '../utils/excelStudents';
 const defaultLogo = "/logo.svg";
 
 interface StudentListProps {
@@ -24,6 +29,9 @@ interface StudentListProps {
   onBulkSaveStudents?: (updatedStudentsList: Student[]) => Promise<void>;
   onPrintMultipleStudents?: (studentIds: string[]) => void;
   onDeleteClassStudents?: (kelas: string) => void;
+  onUpdateSettings?: (nextSettings: SystemSettings) => Promise<void>;
+  autoOpenPromo?: boolean;
+  onPromoModalOpened?: () => void;
 }
 
 export default function StudentList({
@@ -43,7 +51,10 @@ export default function StudentList({
   onPrintClass,
   onBulkSaveStudents,
   onPrintMultipleStudents,
-  onDeleteClassStudents
+  onDeleteClassStudents,
+  onUpdateSettings,
+  autoOpenPromo = false,
+  onPromoModalOpened,
 }: StudentListProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedClassFilter, setSelectedClassFilter] = useState('ALL');
@@ -57,16 +68,89 @@ export default function StudentList({
     parsedCount: number;
     updatedCount: number;
     newCount: number;
+    skippedCount?: number;
     details: string[];
     studentsToSave?: Student[];
   } | null>(null);
+  const [isSavingImport, setIsSavingImport] = useState(false);
+  const [importSaveError, setImportSaveError] = useState('');
+  const [excelTargetClass, setExcelTargetClass] = useState<string>('ALL');
+  const [restrictImportToClass, setRestrictImportToClass] = useState<boolean>(true);
 
   // Promotion Modal States
   const [showPromoModal, setShowPromoModal] = useState(false);
+  const [promoTab, setPromoTab] = useState<'auto' | 'manual'>('auto');
+  const [autoPromoMode, setAutoPromoMode] = useState<'new-term' | 'in-place'>('new-term');
+  const [activateNewTerm, setActivateNewTerm] = useState(true);
+  const [includeGraduates, setIncludeGraduates] = useState(true);
+  const [resetInPlaceGrades, setResetInPlaceGrades] = useState(true);
+  const [promoSourceYear, setPromoSourceYear] = useState(activeTahunAjaran);
+  const [promoSourceSemester, setPromoSourceSemester] = useState<'Ganjil' | 'Genap'>(activeSemester);
   const [promoSourceClass, setPromoSourceClass] = useState('');
   const [promoDestClass, setPromoDestClass] = useState('');
-  const [promoTargetYear, setPromoTargetYear] = useState(activeTahunAjaran);
+  const [promoTargetYear, setPromoTargetYear] = useState(() => getNextAcademicYear(activeTahunAjaran));
   const [promoTargetSemester, setPromoTargetSemester] = useState<'Ganjil' | 'Genap'>('Ganjil');
+  const [isPromoting, setIsPromoting] = useState(false);
+  const [confirmDuplicateManual, setConfirmDuplicateManual] = useState(false);
+  const [promoFeedback, setPromoFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [bannerSuccess, setBannerSuccess] = useState('');
+  const [bannerError, setBannerError] = useState('');
+
+  const availableStudentTerms = Array.from(
+    students
+      .reduce((map, st) => {
+        const key = `${st.tahunAjaran}__${st.semester}`;
+        const existing = map.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          map.set(key, {
+            tahunAjaran: st.tahunAjaran,
+            semester: st.semester,
+            count: 1,
+          });
+        }
+        return map;
+      }, new Map<string, { tahunAjaran: string; semester: 'Ganjil' | 'Genap'; count: number }>())
+      .values(),
+  ).sort((a, b) => {
+    const yearCmp = b.tahunAjaran.localeCompare(a.tahunAjaran);
+    if (yearCmp !== 0) return yearCmp;
+    return a.semester === 'Genap' ? -1 : 1;
+  });
+
+  const openPromoModal = () => {
+    const activeHasStudents = students.some(
+      (st) => st.semester === activeSemester && st.tahunAjaran === activeTahunAjaran,
+    );
+    const defaultSource = activeHasStudents
+      ? { tahunAjaran: activeTahunAjaran, semester: activeSemester }
+      : availableStudentTerms[0] || { tahunAjaran: activeTahunAjaran, semester: activeSemester };
+
+    setPromoSourceYear(defaultSource.tahunAjaran);
+    setPromoSourceSemester(defaultSource.semester);
+    setPromoTab('auto');
+    if (defaultSource.tahunAjaran !== activeTahunAjaran) {
+      setAutoPromoMode('new-term');
+      setPromoTargetYear(activeTahunAjaran);
+      setPromoTargetSemester(activeSemester);
+    } else {
+      setPromoTargetYear(getNextAcademicYear(defaultSource.tahunAjaran));
+      setPromoTargetSemester('Ganjil');
+    }
+    setPromoSourceClass(allClasses[0] || '');
+    setPromoDestClass(getNextClassLevel(allClasses[0] || '') || allClasses[1] || allClasses[0] || '');
+    setPromoFeedback(null);
+    setConfirmDuplicateManual(false);
+    setShowPromoModal(true);
+  };
+
+  useEffect(() => {
+    if (autoOpenPromo && userRole === 'admin') {
+      openPromoModal();
+      onPromoModalOpened?.();
+    }
+  }, [autoOpenPromo, userRole, onPromoModalOpened]);
 
   // History Modal States
   const [showHistoryModal, setShowHistoryModal] = useState(false);
@@ -83,7 +167,7 @@ export default function StudentList({
     return new Date().toLocaleDateString('id-ID', {day: 'numeric', month: 'long', year: 'numeric'});
   });
 
-  const managedClasses = getManagedClasses(teachers, currentUser?.fullname);
+  const managedClasses = getManagedClasses(teachers, currentUser?.fullname, currentUser?.email);
 
   const hasManagedClasses = userRole === 'admin' || managedClasses.length > 0;
 
@@ -110,53 +194,10 @@ export default function StudentList({
     st.semester === activeSemester && st.tahunAjaran === activeTahunAjaran
   );
 
-  // Master List of Classes (including prospective split classes for the new term)
-  const MASTER_CLASSES = [
-    "Sughro Awal Putra",
-    "Sughro Awal Putri",
-    "Sughro Tsani Putra",
-    "Sughro Tsani Putri",
-    "Kubro Awal",
-    "Kubro Awal Putra",
-    "Kubro Awal Putri",
-    "Kubro Tsani",
-    "Kubro Tsani Putra",
-    "Kubro Tsani Putri",
-    "Ma'had Aly",
-    "Ma'had Aly Putra",
-    "Ma'had Aly Putri"
-  ];
+  const MASTER_CLASSES = INITIAL_CLASSES;
 
-  // Helper to suggest the next class path officially mandated by the academy
   const getSuggestedPromoClass = (sourceClass: string): string => {
-    switch (sourceClass) {
-      case "Sughro Awal Putra":
-        return "Sughro Tsani Putra";
-      case "Sughro Awal Putri":
-        return "Sughro Tsani Putri";
-      case "Sughro Tsani Putra":
-        return "Kubro Awal"; // Admin can override to Kubro Awal Putra if split
-      case "Sughro Tsani Putri":
-        return "Kubro Awal"; // Admin can override to Kubro Awal Putri if split
-      case "Kubro Awal":
-        return "Kubro Tsani";
-      case "Kubro Awal Putra":
-        return "Kubro Tsani Putra";
-      case "Kubro Awal Putri":
-        return "Kubro Tsani Putri";
-      case "Kubro Tsani":
-        return "Ma'had Aly";
-      case "Kubro Tsani Putra":
-        return "Ma'had Aly Putra";
-      case "Kubro Tsani Putri":
-        return "Ma'had Aly Putri";
-      case "Ma'had Aly":
-      case "Ma'had Aly Putra":
-      case "Ma'had Aly Putri":
-        return "LULUS / ALUMNI";
-      default:
-        return "";
-    }
+    return getNextClassLevel(sourceClass);
   };
 
   // Get list of unique classes present in students
@@ -255,413 +296,356 @@ export default function StudentList({
     document.body.removeChild(link);
   };
 
-  // Export to Excel function
-  const handleExportExcel = () => {
-    const sortedSubjects = [...subjects]
-      .filter(subj => subj && typeof subj.nameId === 'string' && subj.nameId.trim() !== '' && subj.nameId !== 'undefined' && subj.nameId.toLowerCase() !== 'nan')
-      .sort((a, b) => a.id - b.id);
-    
-    const rows = sortedFilteredStudents.map(st => {
-      const rowObj: any = {
-        'NIS': st.nis || '',
-        'Nama Lengkap': st.nama || '',
-        'Kelas': st.kelas || '',
-        'Semester': st.semester || '',
-        'Tahun Ajaran': st.tahunAjaran || '',
-        'Sakit': typeof st.sakit === 'number' ? st.sakit : 0,
-        'Izin': typeof st.izin === 'number' ? st.izin : 0,
-        'Alpa': typeof st.alpa === 'number' ? st.alpa : 0,
-        'Catatan': st.catatan || '',
-        'Akhlaq': st.akhlaq || '',
-        'Kerajinan': st.kerajinan || '',
-        'Kedisiplinan': st.kedisiplinan || '',
-        'Kerapihan': st.kerapihan || '',
-      };
-      
-      sortedSubjects.forEach(subj => {
-        rowObj[`Nilai: ${subj.nameId}`] = st.grades[subj.id] !== undefined ? st.grades[subj.id] : '';
-      });
-      
-      return rowObj;
-    });
+  const excelTargetClasses =
+    userRole === 'admin'
+      ? allClasses
+      : Array.from(new Set(managedClasses));
 
-    if (rows.length === 0) {
-      const placeholderObj: any = {
-        'NIS': '12345',
-        'Nama Lengkap': 'Fulan bin Fulan',
-        'Kelas': selectedClassFilter !== 'ALL' ? selectedClassFilter : 'Sughro Awal Putra',
-        'Semester': 'Ganjil',
-        'Tahun Ajaran': '2026/2027',
-        'Sakit': 0,
-        'Izin': 0,
-        'Alpa': 0,
-        'Catatan': 'Tingkatkan prestasimu',
-        'Akhlaq': 'B',
-        'Kerajinan': 'B',
-        'Kedisiplinan': 'B',
-        'Kerapihan': 'B',
-      };
-      
-      sortedSubjects.forEach(subj => {
-        placeholderObj[`Nilai: ${subj.nameId}`] = 80;
-      });
-      
-      rows.push(placeholderObj);
-    }
-
-    const worksheet = XLSX.utils.json_to_sheet(rows);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Format_Nilai_Santri");
-    
-    // Auto-fit column widths
-    const max_width = rows.reduce((w, r) => Math.max(w, Object.keys(r).length), 10);
-    worksheet['!cols'] = Array(max_width).fill({ wch: 15 });
-    if (worksheet['!cols']) {
-      worksheet['!cols'][0] = { wch: 12 }; // NIS
-      worksheet['!cols'][1] = { wch: 25 }; // Nama
-      worksheet['!cols'][2] = { wch: 20 }; // Kelas
-      worksheet['!cols'][8] = { wch: 30 }; // Catatan
-    }
-
-    const fileName = `Format_Nilai_Santri_${selectedClassFilter !== 'ALL' ? selectedClassFilter.replace(/\s+/g, '_') : 'Semua_Kelas'}_${new Date().toISOString().split('T')[0]}.xlsx`;
-    XLSX.writeFile(workbook, fileName);
-  };
-
-  // Download empty/blank Excel template with current subjects
-  const handleDownloadTemplate = () => {
-    const sortedSubjects = [...subjects]
-      .filter(subj => subj && typeof subj.nameId === 'string' && subj.nameId.trim() !== '' && subj.nameId !== 'undefined' && subj.nameId.toLowerCase() !== 'nan')
-      .sort((a, b) => a.id - b.id);
-    
-    // Create headers & dummy rows
-    const rows = [
-      {
-        'NIS': '1001',
-        'Nama Lengkap': 'Ahmad Fauzi',
-        'Kelas': selectedClassFilter !== 'ALL' ? selectedClassFilter : 'Sughro Awal Putra',
-        'Semester': 'Ganjil',
-        'Tahun Ajaran': '2026/2027',
-        'Sakit': 0,
-        'Izin': 2,
-        'Alpa': 0,
-        'Catatan': 'Sangat aktif dalam kegiatan pengajian dan sopan.',
-        'Akhlaq': 'A',
-        'Kerajinan': 'B',
-        'Kedisiplinan': 'A',
-        'Kerapihan': 'B',
-      },
-      {
-        'NIS': '1002',
-        'Nama Lengkap': 'Zainab Al-Adawiyah',
-        'Kelas': selectedClassFilter !== 'ALL' ? selectedClassFilter : 'Sughro Awal Putra',
-        'Semester': 'Ganjil',
-        'Tahun Ajaran': '2026/2027',
-        'Sakit': 1,
-        'Izin': 0,
-        'Alpa': 0,
-        'Catatan': 'Pertahankan prestasimu di bidang tajwid.',
-        'Akhlaq': 'A',
-        'Kerajinan': 'A',
-        'Kedisiplinan': 'B',
-        'Kerapihan': 'A',
+  const getSortedStudentsForClass = (targetClass: string): Student[] => {
+    const source =
+      targetClass === 'ALL'
+        ? sortedFilteredStudents
+        : activeTermStudents.filter((st) => st.kelas === targetClass);
+    return [...source].sort((a, b) => {
+      if (sortBy === 'nama-asc') return a.nama.localeCompare(b.nama, 'id');
+      if (sortBy === 'nama-desc') return b.nama.localeCompare(a.nama, 'id');
+      if (sortBy === 'nis-asc') {
+        const nisA = parseInt(a.nis) || 0;
+        const nisB = parseInt(b.nis) || 0;
+        if (nisA !== nisB) return nisA - nisB;
+        return a.nis.localeCompare(b.nis);
       }
-    ] as any[];
-
-    // Add subject columns to the dummy rows
-    rows.forEach(row => {
-      sortedSubjects.forEach(subj => {
-        row[`Nilai: ${subj.nameId}`] = 85; // Default dummy grade
-      });
+      if (sortBy === 'nis-desc') {
+        const nisA = parseInt(a.nis) || 0;
+        const nisB = parseInt(b.nis) || 0;
+        if (nisA !== nisB) return nisB - nisA;
+        return b.nis.localeCompare(a.nis);
+      }
+      return 0;
     });
-
-    const worksheet = XLSX.utils.json_to_sheet(rows);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Template_Impor_Rapor");
-
-    // Auto-fit column widths
-    const max_width = Object.keys(rows[0]).length;
-    worksheet['!cols'] = Array(max_width).fill({ wch: 15 });
-    if (worksheet['!cols']) {
-      worksheet['!cols'][0] = { wch: 12 }; // NIS
-      worksheet['!cols'][1] = { wch: 25 }; // Nama Lengkap
-      worksheet['!cols'][2] = { wch: 20 }; // Kelas
-      worksheet['!cols'][8] = { wch: 35 }; // Catatan
-    }
-
-    XLSX.writeFile(workbook, "Template_Impor_Nilai_Santri.xlsx");
   };
 
-  // Import from Excel file function
+  const openExcelModalForClass = (targetClass?: string) => {
+    if (settings?.nilaiRaportSelesai && userRole !== 'admin') {
+      setBannerError('Penginputan nilai semester ini telah ditutup/dikunci oleh Administrator.');
+      return;
+    }
+    if (!hasManagedClasses) {
+      setBannerError(
+        'Anda tidak terdaftar sebagai Wali Kelas di kelas manapun. Harap hubungi Admin untuk mengatur kelas Anda agar bisa mengimpor data santri.',
+      );
+      return;
+    }
+    const resolvedTarget =
+      targetClass ||
+      (selectedClassFilter !== 'ALL'
+        ? selectedClassFilter
+        : userRole !== 'admin' && managedClasses.length === 1
+          ? managedClasses[0]
+          : 'ALL');
+    setExcelTargetClass(resolvedTarget);
+    setRestrictImportToClass(true);
+    setImportStatus(null);
+    setImportSaveError('');
+    setBannerError('');
+    setShowImportModal(true);
+  };
+
+  // Export Nilai & Biodata to Excel (.xlsx) using real students in the selected class
+  // Falls back to blank new-student form when the target class has 0 students
+  const handleExportExcel = (targetClass: string = selectedClassFilter) => {
+    const classStudents = getSortedStudentsForClass(targetClass);
+    if (classStudents.length === 0) {
+      const targetList =
+        targetClass !== 'ALL' ? [targetClass] : [INITIAL_CLASSES[0]];
+      downloadNewStudentsFormExcel({
+        targetClasses: targetList,
+        subjects,
+        classSubjects,
+        activeSemester,
+        activeTahunAjaran,
+        rowsPerClass: 25,
+      });
+      return;
+    }
+    downloadStudentsExcel({
+      students: classStudents,
+      subjects,
+      classSubjects,
+      selectedClass: targetClass,
+      activeSemester,
+      activeTahunAjaran,
+      isTemplate: false,
+    });
+  };
+
+  // Download clean blank Excel form for new/unregistered students (Biodata + Nilai)
+  const handleDownloadNewStudentsForm = (classes: string[]) => {
+    const validClasses = classes.filter((c) => c && c !== 'ALL');
+    const resolvedClasses =
+      validClasses.length > 0 ? validClasses : [INITIAL_CLASSES[0]];
+    downloadNewStudentsFormExcel({
+      targetClasses: resolvedClasses,
+      subjects,
+      classSubjects,
+      activeSemester,
+      activeTahunAjaran,
+      rowsPerClass: 25,
+    });
+  };
+
+  // Download blank Excel form for the target class (Nilai + Biodata + Panduan)
+  const handleDownloadTemplate = (targetClass: string = selectedClassFilter) => {
+    const resolved =
+      targetClass && targetClass !== 'ALL' ? [targetClass] : [INITIAL_CLASSES[0]];
+    handleDownloadNewStudentsForm(resolved);
+  };
+
+  // Import Nilai & Biodata from Excel file
   const handleImportExcel = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImportSaveError('');
 
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
         const data = evt.target?.result;
-        if (!data) throw new Error("Data file kosong.");
-        
-        const workbook = XLSX.read(data, { type: 'binary' });
-        const firstSheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[firstSheetName];
-        const rawRows = XLSX.utils.sheet_to_json<any>(worksheet);
-        
-        if (rawRows.length === 0) {
-          setImportStatus({
-            success: false,
-            message: "File Excel kosong atau tidak memiliki data baris yang valid.",
-            parsedCount: 0,
-            updatedCount: 0,
-            newCount: 0,
-            details: []
-          });
-          return;
+        if (!(data instanceof ArrayBuffer)) {
+          throw new Error('Data file tidak valid.');
         }
 
-        const updatedList = [...students];
-        let updatedCount = 0;
-        let newCount = 0;
-        const details: string[] = [];
-
-        // Helper to find column keys case insensitively
-        const findValue = (row: any, keys: string[]) => {
-          for (const k of Object.keys(row)) {
-            if (keys.some(key => key.toLowerCase() === k.trim().toLowerCase())) {
-              return row[k];
-            }
-          }
-          return undefined;
-        };
-
-        rawRows.forEach((row, idx) => {
-          const rawNis = findValue(row, ['NIS', 'nis', 'nomor induk', 'nomor induk santri']);
-          const rawNama = findValue(row, ['Nama Lengkap', 'Nama', 'nama', 'nama lengkap', 'nama santri']);
-          const rawKelas = findValue(row, ['Kelas', 'kelas']);
-          const rawSemester = findValue(row, ['Semester', 'semester']);
-          const rawTahunAjaran = findValue(row, ['Tahun Ajaran', 'tahun ajaran', 'tahunajaran', 'th ajaran']);
-          const rawSakit = findValue(row, ['Sakit', 'sakit']);
-          const rawIzin = findValue(row, ['Izin', 'izin', 'ijin']);
-          const rawAlpa = findValue(row, ['Alpa', 'alpa', 'absen']);
-          const rawCatatan = findValue(row, ['Catatan', 'catatan', 'Catatan Wali Kelas', 'catatan wali kelas']);
-          const rawAkhlaq = findValue(row, ['Akhlaq', 'akhlaq', 'Akhlak', 'akhlak']);
-          const rawKerajinan = findValue(row, ['Kerajinan', 'kerajinan']);
-          const rawKedisiplinan = findValue(row, ['Kedisiplinan', 'kedisiplinan']);
-          const rawKerapihan = findValue(row, ['Kerapihan', 'kerapihan', 'Kerapian', 'kerapian']);
-
-          const nis = rawNis ? String(rawNis).trim() : '';
-          const nama = rawNama ? String(rawNama).trim() : '';
-          const kelas = rawKelas ? String(rawKelas).trim() : (selectedClassFilter !== 'ALL' ? selectedClassFilter : 'Sughro Awal Putra');
-          const semester = (rawSemester && (String(rawSemester).trim() === 'Genap' || String(rawSemester).trim() === 'Ganjil')) 
-            ? String(rawSemester).trim() as 'Ganjil' | 'Genap'
-            : activeSemester;
-          const tahunAjaran = rawTahunAjaran ? String(rawTahunAjaran).trim() : activeTahunAjaran;
-          
-          const sakit = isNaN(Number(rawSakit)) ? 0 : Number(rawSakit);
-          const izin = isNaN(Number(rawIzin)) ? 0 : Number(rawIzin);
-          const alpa = isNaN(Number(rawAlpa)) ? 0 : Number(rawAlpa);
-          const catatan = rawCatatan ? String(rawCatatan).trim() : '';
-
-          const parseKepribadian = (val: any): 'A' | 'B' | 'C' | 'D' | '' => {
-            if (val === undefined || val === null || String(val).trim() === '') return '';
-            const normalized = String(val).trim().toUpperCase();
-            if (['A', 'B', 'C', 'D'].includes(normalized)) {
-              return normalized as 'A' | 'B' | 'C' | 'D';
-            }
-            return '';
-          };
-
-          const akhlaq = parseKepribadian(rawAkhlaq);
-          const kerajinan = parseKepribadian(rawKerajinan);
-          const kedisiplinan = parseKepribadian(rawKedisiplinan);
-          const kerapihan = parseKepribadian(rawKerapihan);
-
-          if (!nis || !nama) {
-            details.push(`Baris ${idx + 2}: Dilewati (Nama atau NIS kosong)`);
-            return;
-          }
-
-          if (userRole === 'teacher' && !managedClasses.includes(kelas)) {
-            details.push(`Baris ${idx + 2}: Dilewati (Bukan kelas asuhan Anda: "${kelas}")`);
-            return;
-          }
-
-          // Parse grades
-          const grades: Record<number, number> = {};
-          subjects.forEach(subj => {
-            const rawScore = findValue(row, [`Nilai: ${subj.nameId}`, subj.nameId, `Nilai ${subj.nameId}`]);
-            if (rawScore !== undefined && rawScore !== '') {
-              const parsedScore = parseFloat(rawScore);
-              if (!isNaN(parsedScore)) {
-                grades[subj.id] = Math.min(100, Math.max(0, parsedScore));
-              }
-            }
-          });
-
-          const cleanString = (val: string) => val.trim().toLowerCase().replace(/\s+/g, ' ');
-          const cleanNis = (val: string) => val.trim().replace(/^0+/, '');
-
-          // Match student within the same semester and school year to prevent duplicates and overwriting other terms
-          const existingIdx = updatedList.findIndex(s => {
-            const sameSemesterAndYear = s.semester === semester && s.tahunAjaran === tahunAjaran;
-            if (!sameSemesterAndYear) return false;
-
-            const isSameNis = cleanNis(s.nis) === cleanNis(nis) && cleanNis(nis) !== '';
-            const isSameNameAndClass = cleanString(s.nama) === cleanString(nama) && s.kelas === kelas;
-
-            return isSameNis || isSameNameAndClass;
-          });
-          if (existingIdx !== -1) {
-            const existingStudent = updatedList[existingIdx];
-            const updatedStudent: Student = {
-              ...existingStudent,
-              nama,
-              kelas,
-              semester,
-              tahunAjaran,
-              sakit,
-              izin,
-              alpa,
-              catatan,
-              akhlaq: akhlaq || existingStudent.akhlaq || '',
-              kerajinan: kerajinan || existingStudent.kerajinan || '',
-              kedisiplinan: kedisiplinan || existingStudent.kedisiplinan || '',
-              kerapihan: kerapihan || existingStudent.kerapihan || '',
-              grades: {
-                ...existingStudent.grades,
-                ...grades
-              }
-            };
-            updatedList[existingIdx] = updatedStudent;
-            updatedCount++;
-            details.push(`NIS ${nis} (${nama}): Berhasil diperbarui`);
-          } else {
-            const newStudent: Student = {
-              id: `stud-imported-${Date.now()}-${idx}`,
-              nis,
-              nama,
-              kelas,
-              semester,
-              tahunAjaran,
-              sakit,
-              izin,
-              alpa,
-              catatan,
-              akhlaq,
-              kerajinan,
-              kedisiplinan,
-              kerapihan,
-              grades
-            };
-            updatedList.push(newStudent);
-            newCount++;
-            details.push(`NIS ${nis} (${nama}): Ditambahkan sebagai santri baru`);
-          }
+        const result = parseStudentsExcel(new Uint8Array(data), {
+          existingStudents: students,
+          subjects,
+          activeSemester,
+          activeTahunAjaran,
+          selectedClassFilter: excelTargetClass,
+          restrictToClass: excelTargetClass !== 'ALL' && restrictImportToClass,
+          userRole,
+          managedClasses,
+          createdBy: currentUser?.username,
         });
 
         setImportStatus({
           success: true,
-          message: "Berkas Excel berhasil diurai. Tinjau rangkuman perubahan di bawah ini sebelum menyimpan.",
-          parsedCount: rawRows.length,
-          updatedCount,
-          newCount,
-          details,
-          studentsToSave: updatedList
+          message:
+            result.studentsToSave.length > 0
+              ? 'Berkas Excel berhasil diurai. Tinjau rangkuman nilai & biodata di bawah ini sebelum menyimpan.'
+              : 'Berkas terbaca, tetapi tidak ada baris yang sesuai dengan kelas target, izin kelas, atau format wajib (NIS & Nama).',
+          parsedCount: result.parsedCount,
+          updatedCount: result.updatedCount,
+          newCount: result.newCount,
+          skippedCount: result.skippedCount,
+          details: result.details,
+          studentsToSave: result.studentsToSave,
         });
-
       } catch (error) {
         console.error(error);
         setImportStatus({
           success: false,
-          message: `Gagal membaca file: ${error instanceof Error ? error.message : "Format tidak sesuai"}`,
+          message: `Gagal membaca file: ${error instanceof Error ? error.message : 'Format tidak sesuai'}`,
           parsedCount: 0,
           updatedCount: 0,
           newCount: 0,
-          details: []
+          skippedCount: 0,
+          details: [],
         });
       }
     };
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
+    e.target.value = '';
   };
 
   const handleSaveImportedData = async () => {
-    if (importStatus?.studentsToSave && onBulkSaveStudents) {
+    if (!importStatus?.studentsToSave || !onBulkSaveStudents) return;
+    setIsSavingImport(true);
+    setImportSaveError('');
+    try {
       await onBulkSaveStudents(importStatus.studentsToSave);
+      const { newCount, updatedCount } = importStatus;
       setShowImportModal(false);
       setImportStatus(null);
-      alert(`Berhasil mengimpor data! ${importStatus.newCount} santri baru ditambahkan, ${importStatus.updatedCount} santri diperbarui.`);
+      setBannerError('');
+      setBannerSuccess(
+        `Berhasil mengimpor data Excel! ${newCount} santri baru ditambahkan, ${updatedCount} santri diperbarui.`,
+      );
+    } catch (error) {
+      setImportSaveError(
+        error instanceof Error
+          ? error.message
+          : 'Gagal menyimpan data impor. Periksa izin kelas dan koneksi Anda.',
+      );
+    } finally {
+      setIsSavingImport(false);
+    }
+  };
+
+  const promoSourceStudents = students.filter(
+    (st) => st.semester === promoSourceSemester && st.tahunAjaran === promoSourceYear,
+  );
+
+  const autoPromoPreview = (() => {
+    const groups = new Map<string, { source: string; dest: string; count: number }>();
+    for (const st of promoSourceStudents) {
+      const dest = getNextClassLevel(st.kelas);
+      if (!dest) continue;
+      if (dest === GRADUATED_CLASS && !includeGraduates) continue;
+      const key = `${st.kelas}__${dest}`;
+      const existing = groups.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        groups.set(key, { source: st.kelas, dest, count: 1 });
+      }
+    }
+    return Array.from(groups.values());
+  })();
+
+  const handleExecuteAutoPromotion = async () => {
+    setPromoFeedback(null);
+    if (!onBulkSaveStudents) {
+      setPromoFeedback({ type: 'error', message: 'Fungsi simpan massal tidak tersedia.' });
+      return;
+    }
+    if (autoPromoMode === 'new-term' && !promoTargetYear.trim()) {
+      setPromoFeedback({ type: 'error', message: 'Harap isi Tahun Ajaran tujuan terlebih dahulu.' });
+      return;
+    }
+    if (
+      autoPromoMode === 'new-term' &&
+      promoTargetYear.trim() === promoSourceYear &&
+      promoTargetSemester === promoSourceSemester
+    ) {
+      setPromoFeedback({
+        type: 'error',
+        message: 'Periode tujuan sama dengan periode sumber. Ubah Tahun Ajaran/Semester tujuan atau pilih mode "Ubah Kelas Langsung di Periode Sumber".',
+      });
+      return;
+    }
+
+    const promoted = promoteAllStudents(
+      students,
+      { semester: promoSourceSemester, tahunAjaran: promoSourceYear },
+      {
+        mode: autoPromoMode,
+        targetYear: promoTargetYear.trim(),
+        targetSemester: promoTargetSemester,
+        includeGraduates,
+        resetGrades: autoPromoMode === 'new-term' ? true : resetInPlaceGrades,
+        createdBy: currentUser?.username || 'system',
+      },
+    );
+
+    if (promoted.length === 0) {
+      setPromoFeedback({
+        type: 'error',
+        message: 'Tidak ada santri baru yang dapat dinaikkan (pastikan ada santri pada periode sumber atau belum pernah dinaikkan ke periode tujuan).',
+      });
+      return;
+    }
+
+    setIsPromoting(true);
+    try {
+      await onBulkSaveStudents(promoted);
+      if (autoPromoMode === 'new-term' && activateNewTerm && onUpdateSettings && settings) {
+        await onUpdateSettings({
+          ...settings,
+          tahunAjaran: promoTargetYear.trim(),
+          semester: promoTargetSemester,
+          nilaiRaportSelesai: false,
+        });
+      }
+      setBannerSuccess(
+        autoPromoMode === 'new-term'
+          ? `${promoted.length} santri berhasil dinaikkan kelas ke ${promoTargetYear.trim()} (${promoTargetSemester}).`
+          : `${promoted.length} santri berhasil dinaikkan kelasnya pada periode ${promoSourceYear} (${promoSourceSemester}).`,
+      );
+      setShowPromoModal(false);
+    } catch (err) {
+      setPromoFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal menaikkan kelas santri secara otomatis.',
+      });
+    } finally {
+      setIsPromoting(false);
     }
   };
 
   const handleExecutePromotion = async () => {
-    if (!promoSourceClass || !promoDestClass || !promoTargetYear) {
-      alert("Harap lengkapi seluruh formulir promosi kenaikan kelas!");
+    setPromoFeedback(null);
+    if (!promoSourceClass || !promoDestClass || !promoTargetYear.trim()) {
+      setPromoFeedback({ type: 'error', message: 'Harap lengkapi seluruh formulir promosi kenaikan kelas!' });
       return;
     }
 
-    if (promoSourceClass === promoDestClass && promoTargetYear === activeTahunAjaran && promoTargetSemester === activeSemester) {
-      alert("Kelas tujuan dan tahun ajaran/semester tidak boleh sama persis dengan asal!");
+    if (promoSourceClass === promoDestClass && promoTargetYear.trim() === activeTahunAjaran && promoTargetSemester === activeSemester) {
+      setPromoFeedback({ type: 'error', message: 'Kelas tujuan dan tahun ajaran/semester tidak boleh sama persis dengan asal!' });
       return;
     }
 
-    // 1. Get all students in source class for current active term
     const sourceStudents = activeTermStudents.filter(s => s.kelas === promoSourceClass);
     if (sourceStudents.length === 0) {
-      alert(`Tidak ada santri yang terdaftar di kelas ${promoSourceClass} pada semester ${activeSemester} tahun ajaran ${activeTahunAjaran}!`);
+      setPromoFeedback({
+        type: 'error',
+        message: `Tidak ada santri yang terdaftar di kelas ${promoSourceClass} pada semester ${activeSemester} tahun ajaran ${activeTahunAjaran}!`,
+      });
       return;
     }
 
-    // Check if students already exist in destination class for the target term
     const duplicateCheck = students.some(s => 
       s.kelas === promoDestClass && 
-      s.tahunAjaran === promoTargetYear && 
+      s.tahunAjaran === promoTargetYear.trim() && 
       s.semester === promoTargetSemester &&
       sourceStudents.map(ss => ss.nis).includes(s.nis)
     );
 
-    if (duplicateCheck) {
-      if (!window.confirm("Beberapa santri dari kelas ini tampaknya sudah dipromosikan ke kelas tujuan untuk tahun ajaran/semester tersebut. Apakah Anda ingin melanjutkan dan menduplikasi data?")) {
-        return;
-      }
+    if (duplicateCheck && !confirmDuplicateManual) {
+      setConfirmDuplicateManual(true);
+      return;
     }
 
-    // 2. Map them to new promoted copies
-    const promotedStudents: Student[] = sourceStudents.map(st => {
-      return {
+    if (!onBulkSaveStudents) {
+      setPromoFeedback({ type: 'error', message: 'Gagal melakukan promosi massal karena fungsi simpan tidak tersedia.' });
+      return;
+    }
+
+    setIsPromoting(true);
+    try {
+      const promotedStudents: Student[] = sourceStudents.map(st => ({
         ...st,
         id: `stud-${Date.now()}-${Math.floor(Math.random() * 1000)}-${st.nis}`,
         kelas: promoDestClass,
-        tahunAjaran: promoTargetYear,
+        tahunAjaran: promoTargetYear.trim(),
         semester: promoTargetSemester,
-        // Reset dynamic values for new term
         sakit: 0,
         izin: 0,
         alpa: 0,
-        catatan: "",
-        grades: {}, // Blank grades
-        // Reset personality
-        akhlaq: "",
-        kerajinan: "",
-        kedisiplinan: "",
-        kerapihan: "",
-        // Keep personal details
+        catatan: '',
+        grades: {},
+        akhlaq: '',
+        kerajinan: '',
+        kedisiplinan: '',
+        kerapihan: '',
         nama: st.nama,
         nis: st.nis,
-        noHpOrangTua: st.noHpOrangTua || "",
+        noHpOrangTua: st.noHpOrangTua || '',
         createdBy: currentUser?.username || 'system'
-      };
-    });
+      }));
 
-    // 3. Combine with ALL existing students
-    const updatedAllStudents = [...students, ...promotedStudents];
-
-    // 4. Save
-    if (onBulkSaveStudents) {
       await onBulkSaveStudents(promotedStudents);
-      alert(`Promosi Berhasil!\n\n${promotedStudents.length} santri dari kelas "${promoSourceClass}" berhasil dipromosikan ke kelas "${promoDestClass}" untuk Tahun Ajaran ${promoTargetYear} (Semester ${promoTargetSemester}).\n\nCatatan: Silakan ubah Semester & Tahun Ajaran Aktif di menu Pengaturan Sistem jika ingin mulai mengelola data term baru.`);
+      setConfirmDuplicateManual(false);
+      setBannerSuccess(
+        `${promotedStudents.length} santri dari kelas "${promoSourceClass}" berhasil dipromosikan ke "${promoDestClass}" (${promoTargetYear.trim()} - ${promoTargetSemester}).`,
+      );
       setShowPromoModal(false);
-    } else {
-      alert("Gagal melakukan promosi massal karena fungsi simpan tidak tersedia.");
+    } catch (err) {
+      setPromoFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal menyimpan data promosi santri.',
+      });
+    } finally {
+      setIsPromoting(false);
     }
   };
 
@@ -1139,59 +1123,60 @@ export default function StudentList({
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           {userRole === 'admin' && (
             <button
-              onClick={() => {
-                setPromoSourceClass(allClasses[0] || '');
-                setPromoDestClass(allClasses[1] || allClasses[0] || '');
-                setShowPromoModal(true);
-              }}
+              onClick={openPromoModal}
               className="flex items-center gap-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold px-4 py-2.5 border border-indigo-250 shadow-sm transition-all active:scale-95 text-xs w-full sm:w-auto justify-center cursor-pointer"
             >
               <GraduationCap size={16} />
-              <span>Naik Kelas Massal</span>
+              <span>Naik Kelas Otomatis</span>
             </button>
           )}
 
           <button
-            onClick={() => {
-              if (settings?.nilaiRaportSelesai && userRole !== 'admin') {
-                alert("Penginputan nilai semester ini telah ditutup/dikunci oleh Administrator!");
-                return;
-              }
-              if (!hasManagedClasses) {
-                alert("Anda tidak terdaftar sebagai Wali Kelas di kelas manapun. Harap hubungi Admin untuk mengatur Kelas Anda agar bisa mengimpor data santri!");
-                return;
-              }
-              setShowImportModal(true);
-            }}
+            onClick={() => openExcelModalForClass()}
             className={`flex items-center gap-2 rounded-xl font-bold px-4 py-2.5 border shadow-sm transition-all text-xs w-full sm:w-auto justify-center cursor-pointer ${
               hasManagedClasses
                 ? 'bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200 active:scale-95'
                 : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
             }`}
-            title={hasManagedClasses ? "Impor nilai dari Excel" : "Anda tidak memiliki kelas asuhan"}
+            title={hasManagedClasses ? 'Impor nilai & biodata santri dari Excel' : 'Anda tidak memiliki kelas asuhan'}
           >
             <Upload size={16} />
             <span>Impor Excel (.xlsx)</span>
           </button>
-          
+
           <button
-            onClick={handleExportExcel}
-            className="flex items-center gap-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold px-4 py-2.5 border border-slate-200 shadow-sm transition-all active:scale-95 text-xs w-full sm:w-auto justify-center cursor-pointer"
+            onClick={() => openExcelModalForClass()}
+            className="flex items-center gap-2 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-900 font-bold px-4 py-2.5 border border-cyan-200 shadow-sm transition-all active:scale-95 text-xs w-full sm:w-auto justify-center cursor-pointer"
+            title="Unduh form kosong Excel untuk input biodata & nilai santri baru yang belum masuk"
           >
-            <Download size={16} />
-            <span>Ekspor Excel (.xlsx)</span>
+            <FileSpreadsheet size={16} />
+            <span>Form Santri Baru (.xlsx)</span>
           </button>
- 
+
+          <button
+            onClick={() => handleExportExcel(selectedClassFilter)}
+            className="flex items-center gap-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold px-4 py-2.5 border border-amber-200 shadow-sm transition-all active:scale-95 text-xs w-full sm:w-auto justify-center cursor-pointer"
+            title="Unduh lembar Excel berisi data santri & kolom mapel agar tinggal isi nilai"
+          >
+            <FileSpreadsheet size={16} />
+            <span>
+              {selectedClassFilter !== 'ALL'
+                ? `Unduh Excel ${selectedClassFilter}`
+                : 'Unduh Excel (.xlsx)'}
+            </span>
+          </button>
+
           <button
             onClick={() => {
               if (settings?.nilaiRaportSelesai && userRole !== 'admin') {
-                alert("Penginputan nilai semester ini telah ditutup/dikunci oleh Administrator!");
+                setBannerError('Penginputan nilai semester ini telah ditutup/dikunci oleh Administrator.');
                 return;
               }
               if (!hasManagedClasses) {
-                alert("Anda tidak terdaftar sebagai Wali Kelas di kelas manapun. Harap hubungi Admin untuk mengatur Kelas Anda agar bisa menambah data santri!");
+                setBannerError('Anda tidak terdaftar sebagai Wali Kelas di kelas manapun. Harap hubungi Admin untuk mengatur kelas Anda agar bisa menambah data santri.');
                 return;
               }
+              setBannerError('');
               onNavigate('add-student');
             }}
             className={`flex items-center gap-2 rounded-xl font-bold px-5 py-2.5 shadow-md transition-all text-xs w-full sm:w-auto justify-center cursor-pointer ${
@@ -1199,13 +1184,39 @@ export default function StudentList({
                 ? 'bg-emerald-700 hover:bg-emerald-600 text-white active:scale-95'
                 : 'bg-slate-300 text-slate-500 cursor-not-allowed opacity-60'
             }`}
-            title={hasManagedClasses ? "Tambahkan santri baru" : "Anda tidak memiliki kelas asuhan"}
+            title={hasManagedClasses ? 'Tambahkan santri baru' : 'Anda tidak memiliki kelas asuhan'}
           >
             <Plus size={16} />
             <span>Tambah Santri</span>
           </button>
         </div>
       </div>
+
+      {bannerError && (
+        <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-900 text-sm font-bold flex items-center justify-between gap-3">
+          <span>{bannerError}</span>
+          <button
+            type="button"
+            onClick={() => setBannerError('')}
+            className="text-xs text-red-700 hover:underline cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {bannerSuccess && (
+        <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-sm font-bold flex items-center justify-between gap-3">
+          <span>{bannerSuccess}</span>
+          <button
+            type="button"
+            onClick={() => setBannerSuccess('')}
+            className="text-xs text-emerald-700 hover:underline cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {/* Filter and Search Box */}
       <div className="bg-white rounded-xl p-4 border border-emerald-100 shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
@@ -1318,6 +1329,28 @@ export default function StudentList({
                       <span>👤</span>
                       <span>Biodata Kelas</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleExportExcel(className)}
+                      className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg border border-emerald-200 transition active:scale-95 cursor-pointer"
+                      title={`Unduh Excel berisi daftar ${list.length} santri & mapel kelas ${className} untuk isi nilai`}
+                    >
+                      <FileSpreadsheet size={13} />
+                      <span>Unduh Excel Kelas</span>
+                    </button>
+
+                    {canModifyClass(className) && (
+                      <button
+                        type="button"
+                        onClick={() => openExcelModalForClass(className)}
+                        className="flex items-center gap-1.5 text-xs font-bold text-cyan-900 bg-cyan-50 hover:bg-cyan-100 px-2.5 py-1.5 rounded-lg border border-cyan-200 transition active:scale-95 cursor-pointer"
+                        title={`Impor Excel khusus kelas ${className}`}
+                      >
+                        <Upload size={13} />
+                        <span>Impor Excel</span>
+                      </button>
+                    )}
 
                     {userRole === 'admin' && list.length > 0 && onDeleteClassStudents && (
                       <button
@@ -1513,12 +1546,14 @@ export default function StudentList({
               <div>
                 <h3 className="font-extrabold text-slate-900 text-lg flex items-center gap-2">
                   <span className="p-1.5 bg-teal-100 text-teal-800 rounded-lg">📥</span>
-                  Impor Nilai & Data Santri dari Excel
+                  Ekspor & Impor Nilai + Biodata Santri (.xlsx)
                 </h3>
-                <p className="text-xs text-slate-500 mt-1">Unggah file format .xlsx untuk mengimpor data dan nilai santri secara massal.</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Unduh lembar Excel berisi nilai dan biodata lengkap santri, lalu unggah kembali untuk memperbarui atau menambah santri massal.
+                </p>
               </div>
               <button 
-                onClick={() => { setShowImportModal(false); setImportStatus(null); }}
+                onClick={() => { setShowImportModal(false); setImportStatus(null); setImportSaveError(''); }}
                 className="text-slate-400 hover:text-slate-600 text-sm font-bold bg-slate-100 hover:bg-slate-200 p-1.5 rounded-lg transition cursor-pointer"
               >
                 ✕
@@ -1526,35 +1561,203 @@ export default function StudentList({
             </div>
 
             {/* Modal Content */}
-            <div className="p-6 overflow-y-auto space-y-6 flex-1">
-              {/* Template Download Card */}
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
-                <div className="space-y-1">
-                  <p className="font-bold text-xs text-emerald-950 flex items-center gap-1.5">
-                    <span>📋</span> Unduh Template Excel Standar (.xlsx)
-                  </p>
-                  <p className="text-[11px] text-emerald-800/80 leading-relaxed">
-                    Dapatkan file template bersih berisi kolom-kolom standar dan pelajaran aktif saat ini (dilengkapi contoh data santri) agar format impor tidak rusak/gagal.
-                  </p>
+            <div className="p-6 overflow-y-auto space-y-5 flex-1">
+              {/* Target Class Selector (Per-Class Export / Import) */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <label htmlFor="excel-target-class" className="block font-bold text-xs text-slate-800">
+                      Pilih Kelas Target Ekspor &amp; Impor
+                    </label>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Pilih kelas tertentu agar mata pelajaran dan data santri sesuai kelas tersebut.
+                    </p>
+                  </div>
+                  <select
+                    id="excel-target-class"
+                    value={excelTargetClass}
+                    onChange={(e) => {
+                      setExcelTargetClass(e.target.value);
+                      setImportStatus(null);
+                      setImportSaveError('');
+                    }}
+                    className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 sm:w-56"
+                  >
+                    {(userRole === 'admin' || excelTargetClasses.length > 1) && (
+                      <option value="ALL">Semua Kelas</option>
+                    )}
+                    {excelTargetClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <button
-                  onClick={handleDownloadTemplate}
-                  className="shrink-0 flex items-center gap-1.5 bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-sm active:scale-95 cursor-pointer w-full sm:w-auto justify-center"
-                >
-                  <Download size={14} />
-                  <span>Unduh Template</span>
-                </button>
+
+                {excelTargetClass !== 'ALL' && (
+                  <label className="flex items-center gap-2 text-xs text-slate-700 font-semibold cursor-pointer pt-1 border-t border-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={restrictImportToClass}
+                      onChange={(e) => {
+                        setRestrictImportToClass(e.target.checked);
+                        setImportStatus(null);
+                      }}
+                      className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 h-4 w-4"
+                    />
+                    <span>
+                      Batasi impor hanya untuk santri kelas <strong>{excelTargetClass}</strong>
+                    </span>
+                  </label>
+                )}
               </div>
+
+              {/* Dedicated Form Input Santri Baru Card (Biodata & Nilai) */}
+              {(() => {
+                const canSughroPutra =
+                  userRole === 'admin' || managedClasses.includes('Sughro Awal Putra');
+                const canSughroPutri =
+                  userRole === 'admin' || managedClasses.includes('Sughro Awal Putri');
+                const putraCount = getSortedStudentsForClass('Sughro Awal Putra').length;
+                const putriCount = getSortedStudentsForClass('Sughro Awal Putri').length;
+                const isOtherClass =
+                  excelTargetClass !== 'ALL' &&
+                  excelTargetClass !== 'Sughro Awal Putra' &&
+                  excelTargetClass !== 'Sughro Awal Putri';
+
+                return (
+                  <div className="bg-cyan-50 border border-cyan-200 rounded-xl p-4 space-y-3 shadow-sm">
+                    <div className="space-y-1">
+                      <p className="font-bold text-xs text-cyan-950 flex items-center gap-1.5">
+                        <span>📝</span> Form Excel Input Santri Baru (Belum Masuk Sistem) — Biodata &amp; Nilai
+                      </p>
+                      <p className="text-[11px] text-cyan-900/80 leading-relaxed">
+                        Unduh lembar kosong siap isi (25 baris/kelas) untuk mendaftarkan santri baru beserta biodata dan nilainya sekaligus. Baris yang tidak diisi akan otomatis dilewati saat diimpor.
+                      </p>
+                      {(canSughroPutra || canSughroPutri) && (
+                        <p className="text-[11px] text-cyan-900 font-semibold">
+                          Terdaftar saat ini:{' '}
+                          {canSughroPutra && `Sughro Awal Putra (${putraCount} santri)`}
+                          {canSughroPutra && canSughroPutri && ' · '}
+                          {canSughroPutri && `Sughro Awal Putri (${putriCount} santri)`}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {canSughroPutra && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExcelTargetClass('Sughro Awal Putra');
+                            setRestrictImportToClass(true);
+                            handleDownloadNewStudentsForm(['Sughro Awal Putra']);
+                          }}
+                          className="flex items-center justify-center gap-1.5 bg-cyan-800 hover:bg-cyan-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-sm active:scale-95 cursor-pointer"
+                        >
+                          <FileSpreadsheet size={14} />
+                          <span>Form Sughro Awal Putra (.xlsx)</span>
+                        </button>
+                      )}
+                      {canSughroPutri && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExcelTargetClass('Sughro Awal Putri');
+                            setRestrictImportToClass(true);
+                            handleDownloadNewStudentsForm(['Sughro Awal Putri']);
+                          }}
+                          className="flex items-center justify-center gap-1.5 bg-cyan-800 hover:bg-cyan-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-sm active:scale-95 cursor-pointer"
+                        >
+                          <FileSpreadsheet size={14} />
+                          <span>Form Sughro Awal Putri (.xlsx)</span>
+                        </button>
+                      )}
+                      {canSughroPutra && canSughroPutri && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExcelTargetClass('ALL');
+                            handleDownloadNewStudentsForm([
+                              'Sughro Awal Putra',
+                              'Sughro Awal Putri',
+                            ]);
+                          }}
+                          className="flex items-center justify-center gap-1.5 bg-white hover:bg-cyan-100/70 text-cyan-900 border border-cyan-300 text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-sm active:scale-95 cursor-pointer"
+                        >
+                          <Download size={14} />
+                          <span>Gabungan Putra &amp; Putri (.xlsx)</span>
+                        </button>
+                      )}
+                      {isOtherClass && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadNewStudentsForm([excelTargetClass])}
+                          className="flex items-center justify-center gap-1.5 bg-cyan-800 hover:bg-cyan-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-sm active:scale-95 cursor-pointer"
+                        >
+                          <FileSpreadsheet size={14} />
+                          <span>Form {excelTargetClass} (.xlsx)</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Class Students Excel Download Card */}
+              {(() => {
+                const targetCount = getSortedStudentsForClass(excelTargetClass).length;
+                return (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-3 shadow-sm">
+                    <div className="space-y-1">
+                      <p className="font-bold text-xs text-emerald-950 flex items-center gap-1.5">
+                        <span>📋</span>{' '}
+                        {excelTargetClass !== 'ALL'
+                          ? `Unduh Lembar Excel Kelas ${excelTargetClass} (.xlsx)`
+                          : 'Unduh Lembar Excel Semua Kelas (.xlsx)'}
+                      </p>
+                      <p className="text-[11px] text-emerald-800/80 leading-relaxed">
+                        {targetCount > 0
+                          ? `Berisi ${targetCount} santri yang ada di ${excelTargetClass !== 'ALL' ? `kelas ${excelTargetClass}` : 'semua kelas'} beserta kolom mata pelajarannya. Tinggal input nilai sesuai nama santri & mapel, lalu unggah kembali.`
+                          : 'Belum ada santri di kelas ini pada periode aktif. Gunakan form kosong untuk mulai mendaftarkan santri baru.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleExportExcel(excelTargetClass)}
+                        className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl transition shadow-sm active:scale-95 cursor-pointer"
+                      >
+                        <Download size={14} />
+                        <span>
+                          {targetCount > 0
+                            ? `Unduh Excel ${excelTargetClass === 'ALL' ? 'Semua Kelas' : excelTargetClass} (${targetCount} Santri)`
+                            : `Unduh Form Kosong ${excelTargetClass === 'ALL' ? '' : excelTargetClass} (.xlsx)`}
+                        </span>
+                      </button>
+                      {targetCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadTemplate(excelTargetClass)}
+                          className="flex items-center justify-center gap-1.5 bg-white hover:bg-emerald-100/60 text-emerald-900 border border-emerald-300 text-xs font-bold px-3.5 py-2.5 rounded-xl transition shadow-sm active:scale-95 cursor-pointer"
+                          title="Unduh form kosong berisi 25 baris siap isi hanya untuk santri baru"
+                        >
+                          <FileSpreadsheet size={14} />
+                          <span>Form Santri Baru Kosong</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Info alert */}
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 leading-relaxed space-y-1">
                 <p className="font-bold">⚠️ Panduan Agar Impor Excel Berjalan Lancar:</p>
                 <ul className="list-disc list-inside space-y-1 pl-1">
-                  <li>Gunakan berkas hasil unduhan tombol <strong>"Unduh Template"</strong> di atas atau tombol <strong>"Ekspor Excel"</strong> di halaman sebelumnya agar format kolom dan judul pelajaran presisi.</li>
-                  <li>Sistem mengidentifikasi santri secara unik berdasarkan kolom <strong>"NIS"</strong>.</li>
-                  <li>Jika <strong>NIS sudah terdaftar</strong> di sistem: data diri, absensi, catatan, dan nilai-nilai baru akan diperbarui (ditimpa).</li>
-                  <li>Jika <strong>NIS belum terdaftar</strong>: sistem akan mendaftarkan santri tersebut sebagai santri baru secara otomatis.</li>
-                  <li>Jangan mengubah nama kolom utama (seperti <code>NIS</code>, <code>Nama Lengkap</code>, <code>Kelas</code>, dsb) atau nama mata pelajaran agar sistem tidak kebingungan membaca data.</li>
+                  <li>Anda dapat mengisi <strong>Nilai_Santri</strong> dan <strong>Biodata_Santri</strong> sekaligus dalam satu berkas, atau cukup salah satu lembar saja (kolom yang tidak ada pada file tidak akan menghapus data lama).</li>
+                  <li>Sistem mencocokkan santri berdasarkan <strong>NIS</strong> pada <strong>Semester &amp; Tahun Ajaran</strong> yang sama.</li>
+                  <li>Format tanggal pada kolom biodata dianjurkan <code>YYYY-MM-DD</code> (contoh: <code>2012-05-14</code>), Jenis Kelamin isi <code>L</code> atau <code>P</code>.</li>
+                  <li>Jangan ubah judul kolom utama (<code>NIS</code>, <code>Nama Lengkap</code>, <code>Kelas</code>, dst.) atau nama mata pelajaran.</li>
                 </ul>
               </div>
 
@@ -1563,7 +1766,7 @@ export default function StudentList({
                 <span className="text-4xl">📊</span>
                 <div className="space-y-1">
                   <p className="font-bold text-slate-700 text-sm">Pilih berkas Excel (.xlsx) Anda</p>
-                  <p className="text-xs text-slate-400">Pastikan format kolom sesuai dengan data sistem.</p>
+                  <p className="text-xs text-slate-400">Mendukung lembar Nilai_Santri &amp; Biodata_Santri secara bersamaan.</p>
                 </div>
                 <input 
                   type="file" 
@@ -1593,7 +1796,7 @@ export default function StudentList({
                   {importStatus.success && (
                     <div className="mt-4 space-y-3">
                       {/* Breakdown Stats */}
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className={`grid gap-3 ${importStatus.skippedCount ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
                         <div className="bg-white p-3 rounded-xl border border-slate-200 text-center shadow-sm">
                           <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Total Baris</p>
                           <p className="text-lg font-extrabold text-slate-700 mt-0.5">{importStatus.parsedCount}</p>
@@ -1606,6 +1809,12 @@ export default function StudentList({
                           <p className="text-[10px] text-blue-800 font-bold uppercase tracking-wider">Diperbarui</p>
                           <p className="text-lg font-extrabold text-blue-800 mt-0.5">{importStatus.updatedCount}</p>
                         </div>
+                        {!!importStatus.skippedCount && (
+                          <div className="bg-amber-50 p-3 rounded-xl border border-amber-100 text-center shadow-sm">
+                            <p className="text-[10px] text-amber-800 font-bold uppercase tracking-wider">Dilewati</p>
+                            <p className="text-lg font-extrabold text-amber-800 mt-0.5">{importStatus.skippedCount}</p>
+                          </div>
+                        )}
                       </div>
 
                       {/* Log Details list */}
@@ -1621,22 +1830,32 @@ export default function StudentList({
                   )}
                 </div>
               )}
+
+              {importSaveError && (
+                <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 font-bold">
+                  {importSaveError}
+                </div>
+              )}
             </div>
 
             {/* Modal Footer */}
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2 shrink-0">
               <button
-                onClick={() => { setShowImportModal(false); setImportStatus(null); }}
-                className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-bold text-xs transition active:scale-95 cursor-pointer"
+                type="button"
+                disabled={isSavingImport}
+                onClick={() => { setShowImportModal(false); setImportStatus(null); setImportSaveError(''); }}
+                className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-bold text-xs transition active:scale-95 cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>
-              {importStatus?.success && (
+              {importStatus?.success && (importStatus.studentsToSave?.length || 0) > 0 && (
                 <button
-                   onClick={handleSaveImportedData}
-                   className="px-5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition active:scale-95 cursor-pointer"
+                  type="button"
+                  disabled={isSavingImport}
+                  onClick={handleSaveImportedData}
+                  className="px-5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition active:scale-95 cursor-pointer disabled:opacity-50"
                 >
-                  Simpan Perubahan
+                  {isSavingImport ? 'Menyimpan...' : 'Simpan Perubahan'}
                 </button>
               )}
             </div>
@@ -1644,148 +1863,360 @@ export default function StudentList({
         </div>
       )}
 
-      {/* MODAL 2: Naik Kelas Massal */}
+      {/* MODAL 2: Naik Kelas Massal & Otomatis */}
       {showPromoModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden flex flex-col">
-            <div className="p-6 border-b border-slate-100 bg-indigo-50 flex justify-between items-center">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="p-5 border-b border-slate-100 bg-indigo-50 flex justify-between items-center shrink-0">
               <div>
                 <h3 className="font-extrabold text-indigo-950 text-base flex items-center gap-2">
                   <span className="p-1.5 bg-indigo-200 text-indigo-800 rounded-lg">🎓</span>
-                  Kenaikan Kelas & Promosi Massal
+                  Kenaikan Kelas Otomatis &amp; Massal
                 </h3>
-                <p className="text-xs text-indigo-800/80 mt-1">Duplikasi semua santri dari satu kelas ke kelas baru untuk semester berikutnya.</p>
+                <p className="text-xs text-indigo-800/80 mt-1">
+                  Naikkan seluruh santri secara otomatis sesuai urutan 8 tingkatan kelas atau per kelas manual.
+                </p>
               </div>
               <button
+                type="button"
                 onClick={() => setShowPromoModal(false)}
-                className="text-indigo-900 hover:bg-indigo-150 p-1 rounded-lg transition"
+                className="text-indigo-900 hover:bg-indigo-100 p-1.5 rounded-lg transition cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <div className="p-6 space-y-4">
-              <div className="p-3 bg-indigo-50/50 rounded-xl border border-indigo-100 space-y-2 text-xs text-slate-600 leading-relaxed">
-                <span className="font-bold text-indigo-950 uppercase block text-[10px]">💡 Aturan Promosi:</span>
-                Sistem akan menyalin semua santri dari kelas asal ke kelas tujuan, mereset nilai dan absensi menjadi kosong, serta meregistrasikannya di semester & tahun ajaran baru secara otomatis.
-              </div>
+            <div className="px-5 pt-4 flex gap-2 border-b border-slate-100 bg-slate-50/50 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setPromoTab('auto');
+                  setPromoFeedback(null);
+                }}
+                className={`px-3.5 py-2 text-xs font-extrabold rounded-t-xl border-b-2 transition cursor-pointer ${
+                  promoTab === 'auto'
+                    ? 'border-indigo-700 text-indigo-900 bg-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                Naikkan Semua Kelas Otomatis
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPromoTab('manual');
+                  setPromoFeedback(null);
+                  setConfirmDuplicateManual(false);
+                }}
+                className={`px-3.5 py-2 text-xs font-extrabold rounded-t-xl border-b-2 transition cursor-pointer ${
+                  promoTab === 'manual'
+                    ? 'border-indigo-700 text-indigo-900 bg-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                Per Kelas (Manual)
+              </button>
+            </div>
 
-              <div className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1.5">1. Pilih Kelas Asal:</label>
-                  <select
-                    value={promoSourceClass}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setPromoSourceClass(val);
-                      const suggested = getSuggestedPromoClass(val);
-                      if (suggested) {
-                        setPromoDestClass(suggested);
-                      }
-                    }}
-                    className="w-full bg-slate-50 border border-slate-250 rounded-xl px-3.5 py-2.5 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">-- Pilih Kelas Asal --</option>
-                    {allClasses.map(c => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
+            <div className="p-5 space-y-4 overflow-y-auto">
+              {promoFeedback && (
+                <div
+                  role="alert"
+                  className={`p-3 rounded-xl border text-xs font-bold ${
+                    promoFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  {promoFeedback.message}
                 </div>
+              )}
 
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1.5">2. Pilih Kelas Tujuan (Baru):</label>
-                  <select
-                    value={promoDestClass}
-                    onChange={(e) => setPromoDestClass(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-250 rounded-xl px-3.5 py-2.5 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">-- Pilih Kelas Tujuan --</option>
-                    {allClasses.map(c => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                    <option value="LULUS / ALUMNI">LULUS / ALUMNI</option>
-                  </select>
-                </div>
+              {promoTab === 'auto' ? (
+                <div className="space-y-4 text-xs">
+                  {availableStudentTerms.length > 0 && (
+                    <div className="space-y-1.5">
+                      <label className="block text-slate-700 font-bold">1. Periode Asal Santri:</label>
+                      <select
+                        aria-label="Periode asal santri"
+                        value={`${promoSourceYear}__${promoSourceSemester}`}
+                        onChange={(e) => {
+                          const [yr, sem] = e.target.value.split('__');
+                          setPromoSourceYear(yr);
+                          setPromoSourceSemester(sem === 'Genap' ? 'Genap' : 'Ganjil');
+                          setPromoTargetYear(yr !== activeTahunAjaran ? activeTahunAjaran : getNextAcademicYear(yr));
+                        }}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        {availableStudentTerms.map((term) => (
+                          <option key={`${term.tahunAjaran}__${term.semester}`} value={`${term.tahunAjaran}__${term.semester}`}>
+                            TA {term.tahunAjaran} · Semester {term.semester} ({term.count} santri)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
-                {/* Visual Map Helper */}
-                <div className="bg-indigo-50/40 border border-indigo-100 rounded-xl p-3 text-[10px] text-slate-600 space-y-2">
-                  <div className="font-extrabold text-indigo-950 uppercase tracking-wide text-[9px] flex items-center gap-1">
-                    <span>🗺️</span> Urutan Kenaikan Kelas Resmi:
+                  <div className="space-y-2">
+                    <label className="block text-slate-700 font-bold">2. Cara Kenaikan Kelas:</label>
+                    <div className="grid grid-cols-1 gap-2">
+                      <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${autoPromoMode === 'new-term' ? 'bg-indigo-50/70 border-indigo-300' : 'bg-slate-50 border-slate-200'}`}>
+                        <input
+                          type="radio"
+                          name="autoPromoMode"
+                          checked={autoPromoMode === 'new-term'}
+                          onChange={() => setAutoPromoMode('new-term')}
+                          className="mt-0.5 text-indigo-700"
+                        />
+                        <div>
+                          <div className="font-bold text-slate-800">Salin ke Tahun Ajaran / Semester Baru (Disarankan)</div>
+                          <div className="text-[11px] text-slate-600">Menyimpan riwayat rapor periode lama ({promoSourceYear} · {promoSourceSemester}), mereset nilai/absensi untuk periode baru.</div>
+                        </div>
+                      </label>
+                      <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${autoPromoMode === 'in-place' ? 'bg-indigo-50/70 border-indigo-300' : 'bg-slate-50 border-slate-200'}`}>
+                        <input
+                          type="radio"
+                          name="autoPromoMode"
+                          checked={autoPromoMode === 'in-place'}
+                          onChange={() => setAutoPromoMode('in-place')}
+                          className="mt-0.5 text-indigo-700"
+                        />
+                        <div>
+                          <div className="font-bold text-slate-800">Ubah Kelas Langsung di Periode {promoSourceYear} ({promoSourceSemester})</div>
+                          <div className="text-[11px] text-slate-600">Cocok jika santri sudah berada di TA 2026/2027 dan langsung dinaikkan kelasnya sekarang.</div>
+                        </div>
+                      </label>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-1 gap-1 bg-white p-2.5 rounded-lg border border-indigo-50 font-semibold leading-relaxed">
-                    <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
-                      <span>1. Sughro Awal Putra</span>
-                      <span className="text-indigo-600">➔ Sughro Tsani Putra</span>
-                    </div>
-                    <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
-                      <span>2. Sughro Awal Putri</span>
-                      <span className="text-indigo-600">➔ Sughro Tsani Putri</span>
-                    </div>
-                    <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
-                      <span>3. Sughro Tsani Putra</span>
-                      <span className="text-indigo-600">➔ Kubro Awal (atau splits)</span>
-                    </div>
-                    <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
-                      <span>4. Sughro Tsani Putri</span>
-                      <span className="text-indigo-600">➔ Kubro Awal (atau splits)</span>
-                    </div>
-                    <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
-                      <span>5. Kubro Awal (P/L)</span>
-                      <span className="text-indigo-600">➔ Kubro Tsani (P/L)</span>
-                    </div>
-                    <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
-                      <span>6. Kubro Tsani (P/L)</span>
-                      <span className="text-indigo-600">➔ Ma'had Aly (P/L)</span>
-                    </div>
-                    <div className="flex justify-between text-slate-500">
-                      <span>7. Ma'had Aly (P/L)</span>
-                      <span className="text-emerald-600 font-bold">➔ LULUS / ALUMNI</span>
-                    </div>
-                  </div>
-                  <p className="text-[9px] text-indigo-900 leading-normal italic">
-                    *Tersedia juga opsi pembagian kelas Putra/Putri untuk tingkat Kubro dan Ma'had Aly di tahun ajaran baru.
-                  </p>
-                </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1.5">3. Tahun Ajaran:</label>
+                  {autoPromoMode === 'new-term' ? (
+                    <div className="space-y-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-slate-700 font-bold mb-1">Tahun Ajaran Baru:</label>
+                          <input
+                            type="text"
+                            value={promoTargetYear}
+                            onChange={(e) => setPromoTargetYear(e.target.value)}
+                            placeholder="2026/2027"
+                            className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-slate-700 font-bold mb-1">Semester Baru:</label>
+                          <select
+                            value={promoTargetSemester}
+                            onChange={(e) => setPromoTargetSemester(e.target.value as 'Ganjil' | 'Genap')}
+                            className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                          >
+                            <option value="Ganjil">Ganjil</option>
+                            <option value="Genap">Genap</option>
+                          </select>
+                        </div>
+                      </div>
+                      {onUpdateSettings && (
+                        <label className="flex items-center gap-2 text-slate-700 font-semibold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={activateNewTerm}
+                            onChange={(e) => setActivateNewTerm(e.target.checked)}
+                            className="rounded text-indigo-700"
+                          />
+                          <span>Aktifkan periode baru ini di Pengaturan Sistem setelah kenaikan selesai</span>
+                        </label>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                      <label className="flex items-center gap-2 text-slate-700 font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={resetInPlaceGrades}
+                          onChange={(e) => setResetInPlaceGrades(e.target.checked)}
+                          className="rounded text-indigo-700"
+                        />
+                        <span>Kosongkan nilai, absensi, dan catatan lama setelah naik kelas</span>
+                      </label>
+                    </div>
+                  )}
+
+                  <label className="flex items-center gap-2 text-slate-700 font-semibold cursor-pointer">
                     <input
-                      type="text"
-                      placeholder="Contoh: 2026/2027"
-                      value={promoTargetYear}
-                      onChange={(e) => setPromoTargetYear(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-250 rounded-xl px-3.5 py-2.5 font-semibold text-slate-850 outline-none focus:ring-2 focus:ring-indigo-500"
+                      type="checkbox"
+                      checked={includeGraduates}
+                      onChange={(e) => setIncludeGraduates(e.target.checked)}
+                      className="rounded text-indigo-700"
                     />
+                    <span>Catat santri kelas Ma&apos;had Aly sebagai LULUS / ALUMNI</span>
+                  </label>
+
+                  <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-3 space-y-2">
+                    <div className="font-extrabold text-indigo-950 uppercase tracking-wide text-[10px]">
+                      Pratinjau Kenaikan Otomatis ({promoSourceStudents.length} santri dari {promoSourceYear} · {promoSourceSemester}):
+                    </div>
+                    {autoPromoPreview.length === 0 ? (
+                      <p className="text-[11px] text-slate-500 italic">
+                        Belum ada santri pada periode {promoSourceYear} ({promoSourceSemester}) yang memiliki pemetaan kenaikan kelas.
+                      </p>
+                    ) : (
+                      <div className="space-y-1 bg-white p-2.5 rounded-lg border border-indigo-100 font-semibold">
+                        {autoPromoPreview.map((row) => (
+                          <div key={`${row.source}-${row.dest}`} className="flex justify-between items-center border-b last:border-b-0 border-dashed border-slate-100 py-1">
+                            <span>{row.source} ({row.count} santri)</span>
+                            <span className={row.dest === GRADUATED_CLASS ? 'text-emerald-700 font-bold' : 'text-indigo-700'}>
+                              ➔ {row.dest}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
+                </div>
+              ) : (
+                <div className="space-y-3.5 text-xs">
                   <div>
-                    <label className="block text-slate-700 font-bold mb-1.5">4. Semester:</label>
+                    <label className="block text-slate-700 font-bold mb-1.5">1. Pilih Kelas Asal:</label>
                     <select
-                      value={promoTargetSemester}
-                      onChange={(e) => setPromoTargetSemester(e.target.value as 'Ganjil' | 'Genap')}
+                      value={promoSourceClass}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPromoSourceClass(val);
+                        setConfirmDuplicateManual(false);
+                        const suggested = getSuggestedPromoClass(val);
+                        if (suggested) {
+                          setPromoDestClass(suggested);
+                        }
+                      }}
                       className="w-full bg-slate-50 border border-slate-250 rounded-xl px-3.5 py-2.5 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                     >
-                      <option value="Ganjil">Ganjil</option>
-                      <option value="Genap">Genap</option>
+                      <option value="">-- Pilih Kelas Asal --</option>
+                      {allClasses.map(c => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
                     </select>
                   </div>
+
+                  <div>
+                    <label className="block text-slate-700 font-bold mb-1.5">2. Pilih Kelas Tujuan (Baru):</label>
+                    <select
+                      value={promoDestClass}
+                      onChange={(e) => {
+                        setPromoDestClass(e.target.value);
+                        setConfirmDuplicateManual(false);
+                      }}
+                      className="w-full bg-slate-50 border border-slate-250 rounded-xl px-3.5 py-2.5 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="">-- Pilih Kelas Tujuan --</option>
+                      {allClasses.map(c => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                      <option value={GRADUATED_CLASS}>{GRADUATED_CLASS}</option>
+                    </select>
+                  </div>
+
+                  {/* Visual Map Helper */}
+                  <div className="bg-indigo-50/40 border border-indigo-100 rounded-xl p-3 text-[10px] text-slate-600 space-y-2">
+                    <div className="font-extrabold text-indigo-950 uppercase tracking-wide text-[9px] flex items-center gap-1">
+                      <span>🗺️</span> Urutan Kenaikan Kelas Resmi:
+                    </div>
+                    <div className="grid grid-cols-1 gap-1 bg-white p-2.5 rounded-lg border border-indigo-50 font-semibold leading-relaxed">
+                      <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
+                        <span>1. Sughro Awal Putra</span>
+                        <span className="text-indigo-600">➔ Sughro Tsani Putra</span>
+                      </div>
+                      <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
+                        <span>2. Sughro Awal Putri</span>
+                        <span className="text-indigo-600">➔ Sughro Tsani Putri</span>
+                      </div>
+                      <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
+                        <span>3. Sughro Tsani Putra</span>
+                        <span className="text-indigo-600">➔ Kubro Awal Putra</span>
+                      </div>
+                      <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
+                        <span>4. Sughro Tsani Putri</span>
+                        <span className="text-indigo-600">➔ Kubro Awal Putri</span>
+                      </div>
+                      <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
+                        <span>5. Kubro Awal Putra / Putri</span>
+                        <span className="text-indigo-600">➔ Kubro Tsani</span>
+                      </div>
+                      <div className="flex justify-between border-b border-dashed border-slate-100 pb-1">
+                        <span>6. Kubro Tsani</span>
+                        <span className="text-indigo-600">➔ Ma&apos;had Aly</span>
+                      </div>
+                      <div className="flex justify-between text-slate-500">
+                        <span>7. Ma&apos;had Aly</span>
+                        <span className="text-emerald-600 font-bold">➔ LULUS / ALUMNI</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1.5">3. Tahun Ajaran:</label>
+                      <input
+                        type="text"
+                        placeholder="Contoh: 2026/2027"
+                        value={promoTargetYear}
+                        onChange={(e) => {
+                          setPromoTargetYear(e.target.value);
+                          setConfirmDuplicateManual(false);
+                        }}
+                        className="w-full bg-slate-50 border border-slate-250 rounded-xl px-3.5 py-2.5 font-semibold text-slate-850 outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1.5">4. Semester:</label>
+                      <select
+                        value={promoTargetSemester}
+                        onChange={(e) => {
+                          setPromoTargetSemester(e.target.value as 'Ganjil' | 'Genap');
+                          setConfirmDuplicateManual(false);
+                        }}
+                        className="w-full bg-slate-50 border border-slate-250 rounded-xl px-3.5 py-2.5 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="Ganjil">Ganjil</option>
+                        <option value="Genap">Genap</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {confirmDuplicateManual && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+                      Beberapa santri dari kelas ini sudah ada di kelas &amp; periode tujuan. Klik tombol eksekusi sekali lagi jika Anda tetap ingin menduplikasi data.
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
             </div>
 
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2 shrink-0">
               <button
+                type="button"
                 onClick={() => setShowPromoModal(false)}
                 className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-bold text-xs transition active:scale-95 cursor-pointer"
               >
                 Batal
               </button>
-              <button
-                onClick={handleExecutePromotion}
-                className="px-5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-650 text-white font-bold text-xs shadow-md transition active:scale-95 cursor-pointer"
-              >
-                Eksekusi Naik Kelas Massal
-              </button>
+              {promoTab === 'auto' ? (
+                <button
+                  type="button"
+                  disabled={isPromoting || autoPromoPreview.length === 0}
+                  onClick={handleExecuteAutoPromotion}
+                  className="px-5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-white font-bold text-xs shadow-md transition active:scale-95 cursor-pointer disabled:opacity-50"
+                >
+                  {isPromoting ? 'Memproses...' : 'Naikkan Semua Kelas Sekarang'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isPromoting}
+                  onClick={handleExecutePromotion}
+                  className="px-5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-white font-bold text-xs shadow-md transition active:scale-95 cursor-pointer disabled:opacity-50"
+                >
+                  {isPromoting ? 'Memproses...' : confirmDuplicateManual ? 'Ya, Tetap Eksekusi' : 'Eksekusi Naik Kelas Massal'}
+                </button>
+              )}
             </div>
           </div>
         </div>

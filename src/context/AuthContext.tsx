@@ -49,11 +49,19 @@ export function usernameToEmail(input: string) {
 async function resolveProfile(user: FirebaseUser): Promise<UserAccount> {
   const token = await user.getIdTokenResult();
   let profile: UserAccount | undefined;
+  let teacherFullname: string | undefined;
   try {
     const users = await dbService.getUsers();
     profile =
       users.find((u) => u.id === user.uid) ||
       users.find((u) => u.email?.toLowerCase() === user.email?.toLowerCase());
+    if (!profile && user.email) {
+      const teachers = await dbService.getTeachers();
+      const matchedTeacher = teachers.find(
+        (t) => t.email?.trim().toLowerCase() === user.email?.toLowerCase(),
+      );
+      teacherFullname = matchedTeacher?.waliKelas;
+    }
   } catch {
     /* The data-loading screen separately offers a retry on database failure. */
   }
@@ -66,7 +74,7 @@ async function resolveProfile(user: FirebaseUser): Promise<UserAccount> {
     ...profile,
     id: user.uid,
     username: profile?.username || user.email?.split('@')[0] || 'user',
-    fullname: profile?.fullname || user.displayName || 'Pengguna',
+    fullname: profile?.fullname || user.displayName || teacherFullname || 'Pengguna',
     email: user.email || '',
     // Verified custom claims, bootstrapped owner email, or admin-written Firestore profile grant admin privileges.
     role:

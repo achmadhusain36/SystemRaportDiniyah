@@ -44,7 +44,7 @@ export default function BulkGradeEntry({
   const managedClasses =
     userRole === 'admin'
       ? teachers.map(t => t.kelas)
-      : getManagedClasses(teachers, currentUser?.fullname);
+      : getManagedClasses(teachers, currentUser?.fullname, currentUser?.email);
 
   // Filter students in the active term and selected class
   const activeTermStudents = students.filter(st =>
