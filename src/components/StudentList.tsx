@@ -1,8 +1,9 @@
-import { useState, useEffect, ChangeEvent } from 'react';
+import { useState, useEffect, useRef, ChangeEvent } from 'react';
 import { Search, Printer, Edit2, Trash2, FileText, Plus, UserCheck, ChevronDown, ChevronUp, Download, Upload, GraduationCap, History, FileSpreadsheet, ArrowRightLeft } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Student, ClassTeacher, Subject, UserAccount, ClassSubject, SystemSettings } from '../types';
 import {
+  calculateClassRankings,
   getManagedClasses,
   getNextAcademicYear,
   getNextClassLevel,
@@ -12,7 +13,9 @@ import {
   planStudentClassTransfers,
   promoteAllStudents,
   stripListPrefix,
+  subjectsForClass,
 } from '../utils/academic';
+import { capturePagesToPdf, isEmbeddedPreview } from '../utils/printPdf';
 import { INITIAL_CLASSES } from '../utils/initialData';
 import {
   downloadNewStudentsFormExcel,
@@ -176,6 +179,10 @@ export default function StudentList({
   const [printLegerClass, setPrintLegerClass] = useState<string | null>(null);
   const [printBiodataStudentId, setPrintBiodataStudentId] = useState<string | null>(null);
   const [printBiodataClass, setPrintBiodataClass] = useState<string | null>(null);
+  const [isExportingSubPdf, setIsExportingSubPdf] = useState(false);
+  const [subPrintNotice, setSubPrintNotice] = useState('');
+  const legerPrintRef = useRef<HTMLDivElement>(null);
+  const biodataPrintRef = useRef<HTMLDivElement>(null);
 
   // Customizable print location and date
   const [printLocation, setPrintLocation] = useState('Kabupaten Pringsewu');
@@ -719,30 +726,48 @@ export default function StudentList({
     });
   };
 
-  const calculateRankings = (studentsList: Student[]) => {
-    const studentTotals = studentsList.map(s => {
-      const total = Object.values(s.grades).reduce((acc, val) => acc + (val || 0), 0);
-      return { id: s.id, total };
-    });
-    studentTotals.sort((a, b) => b.total - a.total);
-    const ranks: Record<string, number> = {};
-    let currentRank = 1;
-    for (let i = 0; i < studentTotals.length; i++) {
-      if (i > 0 && studentTotals[i].total < studentTotals[i - 1].total) {
-        currentRank = i + 1;
-      }
-      ranks[studentTotals[i].id] = currentRank;
+  const triggerSubPrint = () => {
+    if (isEmbeddedPreview()) {
+      setSubPrintNotice(
+        'Tampilan pratinjau/iframe sering memblokir dialog cetak browser. Silakan klik tombol "Unduh PDF" atau buka aplikasi di tab browser baru lalu tekan Ctrl+P.',
+      );
+    } else {
+      setSubPrintNotice('');
     }
-    return ranks;
+    try {
+      window.print();
+    } catch {
+      setSubPrintNotice('Dialog cetak diblokir browser. Gunakan tombol "Unduh PDF".');
+    }
   };
 
   // Render Leger Print View
   if (printLegerClass) {
     const studentsInClass = activeTermStudents.filter(s => s.kelas === printLegerClass);
-    const ranks = calculateRankings(studentsInClass);
-    const classSubIds = classSubjects.filter(cs => cs.kelas === printLegerClass).map(cs => cs.subjectId);
-    const activeClassSubjects = subjects.filter(s => classSubIds.includes(s.id));
+    const activeClassSubjects = subjectsForClass(printLegerClass, subjects, classSubjects);
+    const classRanks = calculateClassRankings(studentsInClass, activeClassSubjects);
     const waliKelas = getWaliKelas(printLegerClass);
+
+    const handleDownloadLegerPdf = async () => {
+      setIsExportingSubPdf(true);
+      setSubPrintNotice('');
+      try {
+        await capturePagesToPdf(
+          legerPrintRef.current,
+          '[data-pdf-page="true"]',
+          `Leger-Kelas-${printLegerClass}-${activeTahunAjaran.replace('/', '-')}`,
+          'landscape',
+        );
+      } catch (err) {
+        setSubPrintNotice(
+          err instanceof Error
+            ? `Gagal membuat PDF: ${err.message}`
+            : 'Gagal membuat file PDF leger.',
+        );
+      } finally {
+        setIsExportingSubPdf(false);
+      }
+    };
 
     return (
       <div className="bg-slate-100 min-h-screen pb-12 print:bg-white print:pb-0">
@@ -750,7 +775,10 @@ export default function StudentList({
         <div className="sticky top-0 z-50 bg-white border-b border-slate-200 px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-md print:hidden">
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setPrintLegerClass(null)}
+              onClick={() => {
+                setPrintLegerClass(null);
+                setSubPrintNotice('');
+              }}
               className="flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 border border-slate-200 hover:bg-slate-50 px-3 py-2 rounded-lg transition cursor-pointer"
             >
               <span className="text-sm">←</span>
@@ -790,17 +818,38 @@ export default function StudentList({
             </div>
           </div>
 
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-2 bg-emerald-800 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-lg shadow transition active:scale-95 cursor-pointer self-start md:self-auto"
-          >
-            <Printer size={14} />
-            <span>Cetak Leger (PDF / Kertas)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+            <button
+              type="button"
+              disabled={isExportingSubPdf}
+              onClick={handleDownloadLegerPdf}
+              className="flex items-center gap-2 bg-indigo-700 hover:bg-indigo-600 disabled:opacity-50 text-white font-bold text-xs px-4 py-2.5 rounded-lg shadow transition active:scale-95 cursor-pointer"
+            >
+              <Download size={14} />
+              <span>{isExportingSubPdf ? 'Membuat PDF...' : 'Unduh PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={triggerSubPrint}
+              className="flex items-center gap-2 bg-emerald-800 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-lg shadow transition active:scale-95 cursor-pointer"
+            >
+              <Printer size={14} />
+              <span>Cetak Leger (PDF / Kertas)</span>
+            </button>
+          </div>
         </div>
 
+        {subPrintNotice && (
+          <div className="max-w-[1100px] mx-auto mt-4 px-4 sm:px-0 print:hidden">
+            <div role="status" className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-semibold">
+              {subPrintNotice}
+            </div>
+          </div>
+        )}
+
         {/* Print Content Sheet */}
-        <div className="max-w-[1100px] mx-auto my-6 bg-white p-8 border border-slate-200 shadow-sm print:shadow-none print:border-none print:my-0 print:p-0">
+        <div ref={legerPrintRef}>
+          <div data-pdf-page="true" className="max-w-[1100px] mx-auto my-6 bg-white p-8 border border-slate-200 shadow-sm print:shadow-none print:border-none print:my-0 print:p-0">
           {/* Header (Sama dengan Kop Raport) */}
           <div className="text-center space-y-2 mb-6">
             {settings?.kopSurat ? (
@@ -856,9 +905,10 @@ export default function StudentList({
               </thead>
               <tbody>
                 {studentsInClass.map((st, i) => {
-                  const sTotals = Object.values(st.grades).reduce((acc, val) => acc + (val || 0), 0);
-                  const sAverage = activeClassSubjects.length > 0 ? (sTotals / activeClassSubjects.length).toFixed(1) : '0';
-                  const rank = ranks[st.id] || '-';
+                  const rankEntry = classRanks[st.id];
+                  const sTotals = rankEntry ? rankEntry.total : 0;
+                  const sAverage = activeClassSubjects.length > 0 && rankEntry ? rankEntry.average.toFixed(2) : '0';
+                  const rank = rankEntry ? rankEntry.rank : '-';
                   return (
                     <tr key={st.id} className="border-b border-slate-800 hover:bg-slate-50">
                       <td className="p-1 border border-slate-800 text-center">{i + 1}</td>
@@ -893,6 +943,7 @@ export default function StudentList({
               <p className="underline uppercase">{waliKelas}</p>
             </div>
           </div>
+          </div>
         </div>
       </div>
     );
@@ -915,6 +966,27 @@ export default function StudentList({
 
   // Render Biodata Print View
   if (biodataStudentsToPrint.length > 0) {
+    const handleDownloadBiodataPdf = async () => {
+      setIsExportingSubPdf(true);
+      setSubPrintNotice('');
+      try {
+        await capturePagesToPdf(
+          biodataPrintRef.current,
+          '[data-pdf-page="true"]',
+          printTitle || 'Biodata-Santri',
+          'portrait',
+        );
+      } catch (err) {
+        setSubPrintNotice(
+          err instanceof Error
+            ? `Gagal membuat PDF: ${err.message}`
+            : 'Gagal membuat file PDF biodata.',
+        );
+      } finally {
+        setIsExportingSubPdf(false);
+      }
+    };
+
     return (
       <div className="bg-slate-100 min-h-screen pb-12 print:bg-white print:pb-0">
         {/* Top Control Bar */}
@@ -924,6 +996,7 @@ export default function StudentList({
               onClick={() => {
                 setPrintBiodataStudentId(null);
                 setPrintBiodataClass(null);
+                setSubPrintNotice('');
               }}
               className="flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 border border-slate-200 hover:bg-slate-50 px-3 py-2 rounded-lg transition cursor-pointer"
             >
@@ -964,17 +1037,37 @@ export default function StudentList({
             </div>
           </div>
 
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-2 bg-emerald-800 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-lg shadow transition active:scale-95 cursor-pointer self-start md:self-auto"
-          >
-            <Printer size={14} />
-            <span>Cetak Biodata (PDF / Kertas)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+            <button
+              type="button"
+              disabled={isExportingSubPdf}
+              onClick={handleDownloadBiodataPdf}
+              className="flex items-center gap-2 bg-indigo-700 hover:bg-indigo-600 disabled:opacity-50 text-white font-bold text-xs px-4 py-2.5 rounded-lg shadow transition active:scale-95 cursor-pointer"
+            >
+              <Download size={14} />
+              <span>{isExportingSubPdf ? 'Membuat PDF...' : 'Unduh PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={triggerSubPrint}
+              className="flex items-center gap-2 bg-emerald-800 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-lg shadow transition active:scale-95 cursor-pointer"
+            >
+              <Printer size={14} />
+              <span>Cetak Biodata (PDF / Kertas)</span>
+            </button>
+          </div>
         </div>
 
+        {subPrintNotice && (
+          <div className="max-w-[800px] mx-auto mt-4 px-4 sm:px-0 print:hidden">
+            <div role="status" className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-semibold">
+              {subPrintNotice}
+            </div>
+          </div>
+        )}
+
         {/* Print Pages */}
-        <div className="space-y-8 print:space-y-0">
+        <div ref={biodataPrintRef} className="space-y-8 print:space-y-0">
           {biodataStudentsToPrint.map((st) => {
             let isRed = false;
             if (st.tanggalLahir) {
@@ -993,6 +1086,7 @@ export default function StudentList({
             return (
               <div 
                 key={st.id} 
+                data-pdf-page="true"
                 className="max-w-[800px] mx-auto my-6 bg-white p-12 border border-slate-200 shadow-sm print:shadow-none print:border-none print:my-0 print:p-0 print:break-after-page min-h-[1050px] flex flex-col justify-between"
               >
                 <div>
@@ -1370,7 +1464,9 @@ export default function StudentList({
           Object.entries(groupedStudents).map(([className, list]) => {
             const isCollapsed = expandedClasses[className] === false;
             const waliKelas = getWaliKelas(className);
-            const classRanks = calculateRankings(list);
+            const fullClassRoster = activeTermStudents.filter(s => s.kelas === className);
+            const activeClassSubs = subjectsForClass(className, subjects, classSubjects);
+            const classRanks = calculateClassRankings(fullClassRoster, activeClassSubs);
 
             return (
               <div key={className} className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden">
@@ -1398,8 +1494,9 @@ export default function StudentList({
                     </span>
 
                     <button
+                      disabled={fullClassRoster.length === 0}
                       onClick={() => onPrintClass(className)}
-                      className="flex items-center gap-1.5 text-xs font-bold text-amber-750 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg border border-amber-200 transition active:scale-95 cursor-pointer"
+                      className="flex items-center gap-1.5 text-xs font-bold text-amber-750 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 px-2.5 py-1.5 rounded-lg border border-amber-200 transition active:scale-95 cursor-pointer"
                       title="Cetak Rapor Massal untuk seluruh santri di kelas ini"
                     >
                       <Printer size={13} />
@@ -1495,10 +1592,10 @@ export default function StudentList({
                             <td className="p-4 font-semibold text-slate-700">{st.nis}</td>
                             <td className="p-4 font-bold text-slate-900">
                               <div>{st.nama}</div>
-                              {Object.keys(st.grades).length > 0 && (
+                              {classRanks[st.id] && classRanks[st.id].entered > 0 && (
                                 <div className="text-[10px] text-emerald-800 font-extrabold flex items-center gap-1 mt-0.5">
                                   <span>🏆</span>
-                                  <span>Peringkat {classRanks[st.id]} dari {list.length}</span>
+                                  <span>Peringkat {classRanks[st.id].rank} dari {classRanks[st.id].totalStudents}</span>
                                 </div>
                               )}
                             </td>

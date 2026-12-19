@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRosterOverhaulClassSubjects,
+  calculateClassRankings,
   enrollNextTerm,
   getManagedClasses,
   getNextAcademicYear,
@@ -239,5 +240,22 @@ describe('student class transfer / demotion matching', () => {
     ]);
     expect(plan[0].status).toBe('ambiguous');
     expect(plan[0].student).toBeNull();
+  });
+});
+
+describe('class ranking calculation', () => {
+  it('uses only active class subjects and handles tied totals with competition ranking (1, 1, 3)', () => {
+    const classStudents = [
+      { ...student, id: 'r1', nis: '1', nama: 'Budi', grades: { 1: 90, 2: 80, 999: 100 } },
+      { ...student, id: 'r2', nis: '2', nama: 'Ali', grades: { 1: 85, 2: 85 } },
+      { ...student, id: 'r3', nis: '3', nama: 'Citra', grades: { 1: 70, 2: 80 } },
+      { ...student, id: 'r4', nis: '4', nama: 'Dedi', grades: {} },
+    ];
+    const ranks = calculateClassRankings(classStudents, subjects);
+
+    expect(ranks.r1).toMatchObject({ rank: 1, total: 170, average: 85, entered: 2, complete: true, totalStudents: 4 });
+    expect(ranks.r2).toMatchObject({ rank: 1, total: 170, average: 85, entered: 2, complete: true, totalStudents: 4 });
+    expect(ranks.r3).toMatchObject({ rank: 3, total: 150, average: 75, entered: 2, complete: true, totalStudents: 4 });
+    expect(ranks.r4).toMatchObject({ rank: 4, total: 0, average: 0, entered: 0, complete: false, totalStudents: 4 });
   });
 });

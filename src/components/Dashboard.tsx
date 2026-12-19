@@ -23,7 +23,12 @@ import {
   SystemSettings,
   ClassSubject,
 } from '../types';
-import { gradeSummary, inTerm, subjectsForClass } from '../utils/academic';
+import {
+  assignCompetitionRanks,
+  gradeSummary,
+  inTerm,
+  subjectsForClass,
+} from '../utils/academic';
 
 interface Props {
   students: Student[];
@@ -72,7 +77,7 @@ export default function Dashboard({
   const visibleClasses = incompleteOnly
     ? classProgress.filter(({ rows }) => rows.some((s) => !s.complete))
     : classProgress;
-  const rankings = summaries
+  const sortedRankings = summaries
     .filter(
       (s) =>
         s.complete && (rankClass === 'all' || s.student.kelas === rankClass),
@@ -80,8 +85,15 @@ export default function Dashboard({
     .sort(
       (a, b) =>
         b.average - a.average || a.student.nama.localeCompare(b.student.nama),
-    )
-    .slice(0, 5);
+    );
+  const rankingNumbers = assignCompetitionRanks(
+    sortedRankings,
+    (prev, curr) => Math.abs(prev.average - curr.average) < 1e-9,
+  );
+  const rankings = sortedRankings.slice(0, 5).map((entry, index) => ({
+    ...entry,
+    rank: rankingNumbers[index],
+  }));
   const remedial = summaries.flatMap(({ student }) =>
     subjectsForClass(student.kelas, subjects, classSubjects)
       .filter(
@@ -378,7 +390,7 @@ export default function Dashboard({
           </div>
           {rankings.length ? (
             <div className="ranking-list">
-              {rankings.map((entry, index) => (
+              {rankings.map((entry) => (
                 <button
                   key={entry.student.id}
                   className="ranking-row"
@@ -386,10 +398,10 @@ export default function Dashboard({
                 >
                   <span
                     className={
-                      index === 0 ? 'rank-number first' : 'rank-number'
+                      entry.rank === 1 ? 'rank-number first' : 'rank-number'
                     }
                   >
-                    {index === 0 ? <Trophy size={17} /> : index + 1}
+                    {entry.rank === 1 ? <Trophy size={17} /> : entry.rank}
                   </span>
                   <span className="ranking-name">
                     <strong>{entry.student.nama}</strong>

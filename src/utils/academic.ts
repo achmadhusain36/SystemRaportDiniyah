@@ -33,6 +33,73 @@ export function gradeSummary(student: Student, subjects: Subject[]) {
     complete: subjects.length > 0 && scores.length === subjects.length,
   };
 }
+
+export interface ClassRankEntry {
+  rank: number;
+  total: number;
+  average: number;
+  entered: number;
+  expected: number;
+  complete: boolean;
+  totalStudents: number;
+}
+
+export function assignCompetitionRanks<T>(
+  sortedItems: T[],
+  isTied: (prev: T, curr: T) => boolean,
+): number[] {
+  const ranks: number[] = [];
+  let currentRank = 1;
+  for (let i = 0; i < sortedItems.length; i++) {
+    if (i > 0 && !isTied(sortedItems[i - 1], sortedItems[i])) {
+      currentRank = i + 1;
+    }
+    ranks.push(currentRank);
+  }
+  return ranks;
+}
+
+/**
+ * Calculates class rankings using only active subjects mapped to that class.
+ * Uses standard competition ranking (1, 1, 3) when totals/averages are tied.
+ */
+export function calculateClassRankings(
+  studentsInClass: Student[],
+  classSubjects: Subject[],
+): Record<string, ClassRankEntry> {
+  const entries = studentsInClass.map((student) => ({
+    student,
+    ...gradeSummary(student, classSubjects),
+  }));
+
+  entries.sort(
+    (a, b) =>
+      b.total - a.total ||
+      b.average - a.average ||
+      a.student.nama.localeCompare(b.student.nama),
+  );
+
+  const ranks = assignCompetitionRanks(
+    entries,
+    (prev, curr) =>
+      prev.total === curr.total && Math.abs(prev.average - curr.average) < 1e-9,
+  );
+
+  const result: Record<string, ClassRankEntry> = {};
+  const totalStudents = studentsInClass.length;
+  entries.forEach((entry, index) => {
+    result[entry.student.id] = {
+      rank: ranks[index],
+      total: entry.total,
+      average: entry.average,
+      entered: entry.entered,
+      expected: entry.expected,
+      complete: entry.complete,
+      totalStudents,
+    };
+  });
+  return result;
+}
 export function enrollNextTerm(
   students: Student[],
   current: SystemSettings,

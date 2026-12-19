@@ -1,6 +1,8 @@
-import { useState } from 'react';
-import { Printer, ArrowLeft } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Printer, ArrowLeft, Download, Loader2, AlertCircle } from 'lucide-react';
 import { Student, Subject, SystemSettings, ClassTeacher, ClassSubject } from '../types';
+import { calculateClassRankings, subjectsForClass } from '../utils/academic';
+import { capturePagesToPdf, isEmbeddedPreview } from '../utils/printPdf';
 import { terbilangArab, terbilangIndo } from '../utils/terbilang';
 const defaultLogo = "/logo.svg";
 
@@ -45,6 +47,10 @@ export default function RaportPrint({
   const [printMode, setPrintMode] = useState<'all' | 'cover' | 'biodata' | 'grades'>('all');
   const [showRanking, setShowRanking] = useState<boolean>(true);
   const [manualWriteRank, setManualWriteRank] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [printNotice, setPrintNotice] = useState<string>('');
+  const [printError, setPrintError] = useState<string>('');
+  const printContainerRef = useRef<HTMLDivElement>(null);
 
   const toArabicDigits = (num: number | string): string => {
     const map: Record<string, string> = {
@@ -66,11 +72,91 @@ export default function RaportPrint({
   };
   
   // Filter selected students
-  const selectedStudents = students.filter(s => studentIds.includes(s.id));
+  const selectedStudents = useMemo(
+    () => students.filter(s => studentIds.includes(s.id)),
+    [students, studentIds],
+  );
 
-  // Auto-trigger native print dialog
+  // Precompute active-subject tie-aware rankings per (kelas, semester, tahunAjaran)
+  const rankingsByGroup = useMemo(() => {
+    const cache = new Map<string, ReturnType<typeof calculateClassRankings>>();
+    for (const st of selectedStudents) {
+      const key = `${st.kelas}__${st.semester}__${st.tahunAjaran}`;
+      if (cache.has(key)) continue;
+      const groupStudents = students.filter(
+        s => s.kelas === st.kelas && s.semester === st.semester && s.tahunAjaran === st.tahunAjaran,
+      );
+      const activeSubjects = subjectsForClass(st.kelas, subjects, classSubjects);
+      cache.set(key, calculateClassRankings(groupStudents, activeSubjects));
+    }
+    return cache;
+  }, [selectedStudents, students, subjects, classSubjects]);
+
+  const handleDownloadPdf = async () => {
+    if (selectedStudents.length === 0) return;
+    setIsExportingPdf(true);
+    setPrintError('');
+    setPrintNotice('');
+    try {
+      const baseName =
+        selectedStudents.length === 1
+          ? `Raport-${selectedStudents[0].nama}-${selectedStudents[0].kelas}`
+          : `Raport-Kelas-${selectedStudents[0].kelas}-${settings.tahunAjaran.replace('/', '-')}`;
+      await capturePagesToPdf(printContainerRef.current, '[data-pdf-page="true"]', baseName, 'portrait');
+      setPrintNotice(`File PDF berhasil diunduh: ${baseName}.pdf`);
+    } catch (err) {
+      setPrintError(
+        err instanceof Error
+          ? `Gagal membuat PDF: ${err.message}`
+          : 'Gagal membuat file PDF. Coba buka aplikasi di tab browser baru lalu cetak dengan Ctrl+P.',
+      );
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  // Native print with helpful fallback notice for sandboxed iframe / preview environments
   const triggerNativePrint = () => {
-    window.print();
+    setPrintError('');
+    if (selectedStudents.length === 0) {
+      setPrintError('Tidak ada data santri yang dipilih untuk dicetak.');
+      return;
+    }
+
+    const inIframe = isEmbeddedPreview();
+    if (inIframe) {
+      setPrintNotice(
+        'Tampilan ini berjalan di dalam pratinjau/iframe sehingga dialog cetak browser sering diblokir otomatis. Silakan klik tombol "Unduh PDF" di sebelah kanan, atau buka aplikasi di tab browser baru lalu tekan Ctrl+P.',
+      );
+    } else {
+      setPrintNotice('');
+    }
+
+    let afterPrintFired = false;
+    const onAfterPrint = () => {
+      afterPrintFired = true;
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+    window.addEventListener('afterprint', onAfterPrint);
+
+    try {
+      window.print();
+    } catch {
+      window.removeEventListener('afterprint', onAfterPrint);
+      setPrintError(
+        'Dialog cetak browser diblokir. Gunakan tombol "Unduh PDF" untuk menyimpan dan mencetak raport.',
+      );
+      return;
+    }
+
+    window.setTimeout(() => {
+      window.removeEventListener('afterprint', onAfterPrint);
+      if (!afterPrintFired && inIframe) {
+        setPrintNotice(
+          'Dialog cetak tidak terbuka karena pembatasan pratinjau/browser. Gunakan tombol "Unduh PDF" untuk langsung menyimpan file PDF raport siap cetak.',
+        );
+      }
+    }, 800);
   };
 
   const getWaliKelas = (className: string) => {
@@ -125,6 +211,10 @@ export default function RaportPrint({
             margin: 0 !important;
             padding: 0 !important;
             border: none !important;
+          }
+          .raport-student-block:last-child [data-pdf-page="true"]:last-child {
+            page-break-after: auto !important;
+            break-after: auto !important;
           }
         }
       `}} />
@@ -195,14 +285,45 @@ export default function RaportPrint({
           </button>
         </div>
 
-        <button
-          onClick={triggerNativePrint}
-          className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-600 text-white font-extrabold px-6 py-2.5 rounded-lg shadow-md transition text-sm cursor-pointer"
-        >
-          <Printer size={16} />
-          <span>Cetak Raport</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={selectedStudents.length === 0 || isExportingPdf}
+            onClick={handleDownloadPdf}
+            className="flex items-center gap-2 bg-indigo-700 hover:bg-indigo-600 disabled:opacity-50 text-white font-extrabold px-5 py-2.5 rounded-lg shadow-md transition text-sm cursor-pointer"
+          >
+            {isExportingPdf ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+            <span>{isExportingPdf ? 'Membuat PDF...' : 'Unduh PDF'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={selectedStudents.length === 0}
+            onClick={triggerNativePrint}
+            className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white font-extrabold px-6 py-2.5 rounded-lg shadow-md transition text-sm cursor-pointer"
+          >
+            <Printer size={16} />
+            <span>Cetak Raport</span>
+          </button>
+        </div>
       </div>
+
+      {/* Print feedback banners */}
+      {(printNotice || printError) && (
+        <div className="max-w-[800px] mx-auto mt-4 px-4 sm:px-0 print:hidden">
+          {printError && (
+            <div role="alert" className="flex items-start gap-2.5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs font-semibold">
+              <AlertCircle size={16} className="shrink-0 mt-0.5 text-red-600" />
+              <span>{printError}</span>
+            </div>
+          )}
+          {printNotice && (
+            <div role="status" className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-semibold mt-2">
+              <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-600" />
+              <span>{printNotice}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Options Sub-Bar - Hidden during printing */}
       <div className="bg-emerald-50/50 border-b border-emerald-100 px-6 py-3.5 flex flex-wrap items-center gap-6 print:hidden max-w-[800px] mx-auto rounded-xl shadow-sm mt-4">
@@ -231,9 +352,28 @@ export default function RaportPrint({
         )}
       </div>
 
+      {selectedStudents.length === 0 && (
+        <div className="max-w-[800px] mx-auto mt-8 px-4 sm:px-0 print:hidden">
+          <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-3 shadow-sm">
+            <p className="text-sm font-extrabold text-slate-800">Tidak ada data santri untuk dicetak.</p>
+            <p className="text-xs text-slate-500">
+              Silakan kembali ke Data Santri lalu pilih santri atau kelas yang memiliki data aktif.
+            </p>
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-4 py-2 rounded-lg cursor-pointer"
+            >
+              <ArrowLeft size={14} />
+              <span>Kembali ke Data Santri</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main A4 Wrapper */}
-      <div className="max-w-[800px] mx-auto space-y-12 py-8 px-4 sm:px-0 print:py-0 print:px-0 print:space-y-0">
-        {selectedStudents.map((st, index) => {
+      <div ref={printContainerRef} className="max-w-[800px] mx-auto space-y-12 py-8 px-4 sm:px-0 print:py-0 print:px-0 print:space-y-0">
+        {selectedStudents.map((st) => {
           const waliKelas = getWaliKelas(st.kelas);
 
           // Build grade details
@@ -287,33 +427,26 @@ export default function RaportPrint({
           const sigSpacerCls = isUltraCompact ? "h-16 print:h-16" : isCompact ? "h-20 print:h-20" : "h-28 print:h-28";
           const sigImgHeightCls = isUltraCompact ? "h-10 print:h-10" : isCompact ? "h-12 print:h-12" : "h-14 print:h-14";
 
-          // Calculate class ranking for this student using the classActiveSubjects
-          const classStudents = students.filter(s => s.kelas === st.kelas && s.semester === st.semester && s.tahunAjaran === st.tahunAjaran);
-          const studentAvgs = classStudents.map(s => {
-            const scores = classActiveSubjects.map(sub => s.grades[sub.id] !== undefined ? s.grades[sub.id] : 0);
-            const total = scores.reduce((sum, score) => sum + score, 0);
-            const avg = classActiveSubjects.length > 0 ? total / classActiveSubjects.length : 0;
-            return {
-              id: s.id,
-              total,
-              avg
-            };
-          });
-          
-          // Sort in descending order of average, then total score
-          studentAvgs.sort((a, b) => b.avg - a.avg || b.total - a.total);
-          const rankIndex = studentAvgs.findIndex(s => s.id === st.id);
-          const rankInfo = {
-            rank: rankIndex !== -1 ? rankIndex + 1 : 0,
-            totalStudents: classStudents.length
+          // Retrieve centralized tie-aware class ranking using active class subjects
+          const rankGroupKey = `${st.kelas}__${st.semester}__${st.tahunAjaran}`;
+          const groupRankMap = rankingsByGroup.get(rankGroupKey) || {};
+          const rankInfo = groupRankMap[st.id] || {
+            rank: 0,
+            totalStudents: 0,
+            total: totalScore,
+            average: Number(averageScore),
+            entered: 0,
+            expected: totalSubjectCount,
+            complete: false,
           };
 
           return (
-            <div key={st.id} className="space-y-12 print:space-y-0">
+            <div key={st.id} className="raport-student-block space-y-12 print:space-y-0">
               
               {/* 1. COVER PAGE (SAMPUL) */}
               {(printMode === 'all' || printMode === 'cover') && (
                 <div 
+                  data-pdf-page="true"
                   className="bg-white rounded-xl shadow-xl border border-slate-200 p-12 sm:p-16 font-sans text-black flex flex-col justify-between relative print:shadow-none print:border-none print:p-0 print:rounded-none page-break-cover"
                   style={{ minHeight: '297mm' }}
                 >
@@ -366,6 +499,7 @@ export default function RaportPrint({
               {/* 1b. BIODATA PAGE */}
               {(printMode === 'all' || printMode === 'biodata') && (
                 <div 
+                  data-pdf-page="true"
                   className="bg-white rounded-xl shadow-xl border border-slate-200 p-12 font-sans text-black flex flex-col justify-between relative print:shadow-none print:border-none print:p-0 print:rounded-none page-break-biodata"
                   style={{ minHeight: '297mm' }}
                 >
@@ -572,6 +706,7 @@ export default function RaportPrint({
               {/* 2. GRADE PAGE (NILAI) */}
               {(printMode === 'all' || printMode === 'grades') && (
                 <div 
+                  data-pdf-page="true"
                   className="bg-white rounded-xl shadow-xl border border-slate-200 p-8 sm:p-12 font-serif text-black leading-normal print:shadow-none print:border-none print:p-0 print:rounded-none page-break-grade"
                   style={{ minHeight: '297mm' }} // Standard A4 height approximation
                 >
@@ -653,7 +788,7 @@ export default function RaportPrint({
                           
                           {/* RIGHT HALF HEADER */}
                           <th className={`border-r border-black ${cellCls} font-bold w-48`} colSpan={2}>الدرجات العقلية</th>
-                          <th className={`border-r border-black ${cellCls} text-right w-48 font-serif font-bold`} rowSpan={2}>المواد الدراasiah</th>
+                          <th className={`border-r border-black ${cellCls} text-right w-48 font-serif font-bold`} rowSpan={2}>المواد الدراسية</th>
                           <th className={`${cellCls} w-6 font-serif font-bold`} rowSpan={2}>رقم</th>
                         </tr>
                         <tr className="bg-slate-50 border border-black">
