@@ -5,13 +5,16 @@ import {
   getManagedClasses,
   getNextAcademicYear,
   getNextClassLevel,
-  GRADUATED_CLASS,
   gradeSummary,
   inTerm,
   isWaliKelasMatch,
   needsRosterOverhaul,
+  normalizeStudentName,
   normalizeTeacherName,
+  PENDING_DEMOTION_REQUESTS,
+  planStudentClassTransfers,
   promoteAllStudents,
+  stripListPrefix,
   subjectsForClass,
 } from '../src/utils/academic';
 import { INITIAL_TEACHERS } from '../src/utils/initialData';
@@ -113,11 +116,11 @@ describe('8-level class progression and automatic promotion', () => {
     expect(getNextClassLevel('Kubro Awal Putra')).toBe('Kubro Tsani');
     expect(getNextClassLevel('Kubro Awal Putri')).toBe('Kubro Tsani');
     expect(getNextClassLevel('Kubro Tsani')).toBe("Ma'had Aly");
-    expect(getNextClassLevel("Ma'had Aly")).toBe(GRADUATED_CLASS);
+    expect(getNextClassLevel("Ma'had Aly")).toBe('');
     expect(getNextAcademicYear('2025/2026')).toBe('2026/2027');
   });
 
-  it('promotes all active-term students to the next class in new-term and in-place modes', () => {
+  it('promotes active-term students and keeps Ma\'had Aly students in Ma\'had Aly without alumni status', () => {
     const roster = [
       { ...student, id: 's1', nis: '001', kelas: 'Sughro Awal Putra', grades: { 1: 90 }, sakit: 2 },
       { ...student, id: 's2', nis: '002', kelas: 'Sughro Tsani Putri', grades: { 1: 88 } },
@@ -129,19 +132,20 @@ describe('8-level class progression and automatic promotion', () => {
       mode: 'new-term',
       targetYear: '2026/2027',
       targetSemester: 'Ganjil',
-      includeGraduates: true,
     });
     expect(newTermPromoted).toHaveLength(4);
     expect(newTermPromoted.map((s) => s.kelas)).toEqual([
       'Sughro Tsani Putra',
       'Kubro Awal Putri',
       'Kubro Tsani',
-      GRADUATED_CLASS,
+      "Ma'had Aly",
     ]);
     expect(newTermPromoted[0].grades).toEqual({});
     expect(newTermPromoted[0].sakit).toBe(0);
     expect(newTermPromoted[0].tahunAjaran).toBe('2026/2027');
     expect(newTermPromoted[0].semester).toBe('Ganjil');
+    expect(newTermPromoted[3].grades).toEqual({});
+    expect(newTermPromoted[3].tahunAjaran).toBe('2026/2027');
 
     // Skips duplicates if already promoted
     expect(
@@ -152,13 +156,13 @@ describe('8-level class progression and automatic promotion', () => {
       }),
     ).toEqual([]);
 
-    // In-place promotion preserves IDs and updates class
+    // In-place promotion preserves IDs, updates lower classes, and leaves Ma'had Aly untouched
     const inPlacePromoted = promoteAllStudents(roster, settings, {
       mode: 'in-place',
-      includeGraduates: false,
       resetGrades: true,
     });
     expect(inPlacePromoted).toHaveLength(3);
+    expect(inPlacePromoted.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
     expect(inPlacePromoted[0]).toMatchObject({
       id: 's1',
       kelas: 'Sughro Tsani Putra',
@@ -181,5 +185,59 @@ describe('8-level class progression and automatic promotion', () => {
         { kelas: 'Kubro Awal', waliKelas: 'Lama' },
       ]),
     ).toBe(true);
+  });
+});
+
+describe('student class transfer / demotion matching', () => {
+  it('normalizes apostrophes, dots, casing, and numbered list prefixes', () => {
+    expect(normalizeStudentName("Arsil Faiz Rifa'i")).toBe('arsil faiz rifai');
+    expect(normalizeStudentName('A. Daffa Al Muzaen')).toBe('a daffa al muzaen');
+    expect(stripListPrefix('1. Azril ghifari meka')).toBe('Azril ghifari meka');
+    expect(stripListPrefix('8) Najwa dwi annisa')).toBe('Najwa dwi annisa');
+  });
+
+  it('plans demotions accurately including abbreviated initials and already-moved detection', () => {
+    const pool = [
+      { ...student, id: 'p1', nis: '101', nama: 'Azril Ghifari Meka', kelas: 'Kubro Awal Putra' },
+      { ...student, id: 'p2', nis: '102', nama: 'Arsil Faiz Rifai', kelas: 'Sughro Tsani Putra' },
+      { ...student, id: 'k1', nis: '201', nama: 'Ahmad Daffa Al Muzaen', kelas: "Ma'had Aly" },
+      { ...student, id: 'k2', nis: '202', nama: 'Dian Permata Sari', kelas: "Ma'had Aly" },
+      { ...student, id: 'k3', nis: '203', nama: 'Dianayu Ramadhani', kelas: "Ma'had Aly" },
+    ];
+
+    const plan = planStudentClassTransfers(pool, PENDING_DEMOTION_REQUESTS);
+    expect(plan).toHaveLength(10);
+
+    const byQuery = Object.fromEntries(plan.map((p) => [p.queryName, p]));
+    expect(byQuery['Azril Ghifari Meka']).toMatchObject({
+      status: 'to-move',
+      targetClass: 'Sughro Tsani Putra',
+      student: { id: 'p1' },
+    });
+    expect(byQuery["Arsil Faiz Rifa'i"]).toMatchObject({
+      status: 'already-in-target',
+      targetClass: 'Sughro Tsani Putra',
+      student: { id: 'p2' },
+    });
+    expect(byQuery['A. Daffa Al Muzaen']).toMatchObject({
+      status: 'to-move',
+      targetClass: 'Kubro Tsani',
+      student: { id: 'k1' },
+    });
+    expect(byQuery['Dian Permata Sari'].student?.id).toBe('k2');
+    expect(byQuery['Dianayu Ramadhani'].student?.id).toBe('k3');
+    expect(byQuery['Afra Afifah'].status).toBe('not-found');
+  });
+
+  it('flags ambiguous matches when two students share the same name', () => {
+    const pool = [
+      { ...student, id: 'a1', nis: '1', nama: 'Najwa Dwi', kelas: "Ma'had Aly" },
+      { ...student, id: 'a2', nis: '2', nama: 'Najwa Dwi', kelas: 'Kubro Awal Putri' },
+    ];
+    const plan = planStudentClassTransfers(pool, [
+      { queryName: 'Najwa Dwi', targetClass: 'Kubro Tsani' },
+    ]);
+    expect(plan[0].status).toBe('ambiguous');
+    expect(plan[0].student).toBeNull();
   });
 });

@@ -1,8 +1,18 @@
 import { useState, useEffect, ChangeEvent } from 'react';
-import { Search, Printer, Edit2, Trash2, FileText, Plus, UserCheck, ChevronDown, ChevronUp, Download, Upload, GraduationCap, History, FileSpreadsheet } from 'lucide-react';
+import { Search, Printer, Edit2, Trash2, FileText, Plus, UserCheck, ChevronDown, ChevronUp, Download, Upload, GraduationCap, History, FileSpreadsheet, ArrowRightLeft } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Student, ClassTeacher, Subject, UserAccount, ClassSubject, SystemSettings } from '../types';
-import { getManagedClasses, getNextAcademicYear, getNextClassLevel, GRADUATED_CLASS, promoteAllStudents } from '../utils/academic';
+import {
+  getManagedClasses,
+  getNextAcademicYear,
+  getNextClassLevel,
+  GRADUATED_CLASS,
+  isMahadAlyClass,
+  PENDING_DEMOTION_REQUESTS,
+  planStudentClassTransfers,
+  promoteAllStudents,
+  stripListPrefix,
+} from '../utils/academic';
 import { INITIAL_CLASSES } from '../utils/initialData';
 import {
   downloadNewStudentsFormExcel,
@@ -77,12 +87,11 @@ export default function StudentList({
   const [excelTargetClass, setExcelTargetClass] = useState<string>('ALL');
   const [restrictImportToClass, setRestrictImportToClass] = useState<boolean>(true);
 
-  // Promotion Modal States
+  // Promotion & Class Transfer Modal States
   const [showPromoModal, setShowPromoModal] = useState(false);
-  const [promoTab, setPromoTab] = useState<'auto' | 'manual'>('auto');
+  const [promoTab, setPromoTab] = useState<'auto' | 'manual' | 'transfer'>('auto');
   const [autoPromoMode, setAutoPromoMode] = useState<'new-term' | 'in-place'>('new-term');
   const [activateNewTerm, setActivateNewTerm] = useState(true);
-  const [includeGraduates, setIncludeGraduates] = useState(true);
   const [resetInPlaceGrades, setResetInPlaceGrades] = useState(true);
   const [promoSourceYear, setPromoSourceYear] = useState(activeTahunAjaran);
   const [promoSourceSemester, setPromoSourceSemester] = useState<'Ganjil' | 'Genap'>(activeSemester);
@@ -95,6 +104,12 @@ export default function StudentList({
   const [promoFeedback, setPromoFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState('');
   const [bannerError, setBannerError] = useState('');
+  const [transferTermKey, setTransferTermKey] = useState(`${activeTahunAjaran}__${activeSemester}`);
+  const [transferKeepGrades, setTransferKeepGrades] = useState(true);
+  const [transferPasteText, setTransferPasteText] = useState('');
+  const [transferTargetClass, setTransferTargetClass] = useState<string>('Sughro Tsani Putra');
+  const [isMovingStudents, setIsMovingStudents] = useState(false);
+  const [bulkMoveTargetClass, setBulkMoveTargetClass] = useState<string>('Sughro Tsani Putra');
 
   const availableStudentTerms = Array.from(
     students
@@ -119,7 +134,7 @@ export default function StudentList({
     return a.semester === 'Genap' ? -1 : 1;
   });
 
-  const openPromoModal = () => {
+  const openPromoModal = (initialTab: 'auto' | 'manual' | 'transfer' = 'auto') => {
     const activeHasStudents = students.some(
       (st) => st.semester === activeSemester && st.tahunAjaran === activeTahunAjaran,
     );
@@ -129,7 +144,8 @@ export default function StudentList({
 
     setPromoSourceYear(defaultSource.tahunAjaran);
     setPromoSourceSemester(defaultSource.semester);
-    setPromoTab('auto');
+    setTransferTermKey(`${defaultSource.tahunAjaran}__${defaultSource.semester}`);
+    setPromoTab(initialTab);
     if (defaultSource.tahunAjaran !== activeTahunAjaran) {
       setAutoPromoMode('new-term');
       setPromoTargetYear(activeTahunAjaran);
@@ -486,17 +502,20 @@ export default function StudentList({
   );
 
   const autoPromoPreview = (() => {
-    const groups = new Map<string, { source: string; dest: string; count: number }>();
+    const groups = new Map<string, { source: string; dest: string; count: number; stay: boolean }>();
     for (const st of promoSourceStudents) {
-      const dest = getNextClassLevel(st.kelas);
-      if (!dest) continue;
-      if (dest === GRADUATED_CLASS && !includeGraduates) continue;
+      const next = getNextClassLevel(st.kelas);
+      const isMahad = isMahadAlyClass(st.kelas);
+      if (!next && !isMahad) continue;
+      const dest = next || st.kelas;
+      const stay = !next && isMahad;
+      if (stay && autoPromoMode === 'in-place') continue;
       const key = `${st.kelas}__${dest}`;
       const existing = groups.get(key);
       if (existing) {
         existing.count += 1;
       } else {
-        groups.set(key, { source: st.kelas, dest, count: 1 });
+        groups.set(key, { source: st.kelas, dest, count: 1, stay });
       }
     }
     return Array.from(groups.values());
@@ -531,7 +550,6 @@ export default function StudentList({
         mode: autoPromoMode,
         targetYear: promoTargetYear.trim(),
         targetSemester: promoTargetSemester,
-        includeGraduates,
         resetGrades: autoPromoMode === 'new-term' ? true : resetInPlaceGrades,
         createdBy: currentUser?.username || 'system',
       },
@@ -1123,11 +1141,11 @@ export default function StudentList({
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           {userRole === 'admin' && (
             <button
-              onClick={openPromoModal}
+              onClick={() => openPromoModal('auto')}
               className="flex items-center gap-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold px-4 py-2.5 border border-indigo-250 shadow-sm transition-all active:scale-95 text-xs w-full sm:w-auto justify-center cursor-pointer"
             >
               <GraduationCap size={16} />
-              <span>Naik Kelas Otomatis</span>
+              <span>Naik / Pindah Kelas</span>
             </button>
           )}
 
@@ -1217,6 +1235,82 @@ export default function StudentList({
           </button>
         </div>
       )}
+
+      {userRole === 'admin' && (() => {
+        const alumniInActive = activeTermStudents.filter(
+          (st) => st.kelas === GRADUATED_CLASS,
+        );
+        if (alumniInActive.length === 0 || !onBulkSaveStudents) return null;
+        return (
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-emerald-950 space-y-0.5">
+              <p className="font-extrabold">
+                Ditemukan {alumniInActive.length} santri berstatus {GRADUATED_CLASS}
+              </p>
+              <p className="text-emerald-800">
+                Karena kelas <strong>Ma&apos;had Aly</strong> tidak ada alumni/kelulusan, Anda dapat mengembalikan mereka ke kelas <strong>Ma&apos;had Aly</strong> dalam satu klik.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  await onBulkSaveStudents(
+                    alumniInActive.map((st) => ({ ...st, kelas: "Ma'had Aly" })),
+                  );
+                  setBannerSuccess(
+                    `${alumniInActive.length} santri berhasil dikembalikan ke kelas Ma'had Aly.`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : "Gagal mengembalikan santri ke Ma'had Aly.",
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Memproses...' : "Kembalikan ke Ma'had Aly"}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        const activePool = activeTermStudents.length > 0 ? activeTermStudents : students;
+        const pendingMoves = planStudentClassTransfers(
+          activePool,
+          PENDING_DEMOTION_REQUESTS,
+        ).filter((m) => m.status === 'to-move');
+        if (pendingMoves.length === 0) return null;
+        return (
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-amber-950 space-y-0.5">
+              <p className="font-extrabold flex items-center gap-1.5">
+                <ArrowRightLeft size={14} className="text-amber-700" />
+                <span>Daftar Penurunan Kelas Siap Diterapkan ({pendingMoves.length} santri perlu dipindahkan)</span>
+              </p>
+              <p className="text-amber-800">
+                2 santri ke <strong>Sughro Tsani Putra</strong> dan 8 santri ke <strong>Kubro Tsani</strong>. Klik untuk tinjau dan simpan sekaligus tanpa mengubah nilai &amp; biodata.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openPromoModal('transfer')}
+              className="shrink-0 flex items-center justify-center gap-1.5 bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer"
+            >
+              <ArrowRightLeft size={14} />
+              <span>Tinjau &amp; Turunkan Kelas</span>
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Filter and Search Box */}
       <div className="bg-white rounded-xl p-4 border border-emerald-100 shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
@@ -1497,8 +1591,8 @@ export default function StudentList({
 
       {/* Floating Bulk Action Bar */}
       {Object.values(selectedStudentIds).filter(Boolean).length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-800 px-6 py-4 flex items-center gap-6 animate-slide-up max-w-[95vw] sm:max-w-xl">
-          <div className="flex items-center gap-3 shrink-0">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-800 px-5 py-3.5 flex flex-wrap items-center justify-center gap-3 sm:gap-4 animate-slide-up max-w-[95vw]">
+          <div className="flex items-center gap-2.5 shrink-0">
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-xs font-black">
               {Object.values(selectedStudentIds).filter(Boolean).length}
             </span>
@@ -1507,7 +1601,62 @@ export default function StudentList({
 
           <div className="h-6 w-[1px] bg-slate-800 hidden sm:block" />
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {userRole === 'admin' && onBulkSaveStudents && (
+              <div className="flex items-center gap-1.5 bg-slate-800 p-1 rounded-xl border border-slate-700">
+                <select
+                  aria-label="Kelas tujuan pindah massal"
+                  value={bulkMoveTargetClass}
+                  onChange={(e) => setBulkMoveTargetClass(e.target.value)}
+                  className="bg-slate-900 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-700 outline-none focus:border-amber-400"
+                >
+                  {allClasses.map((cls) => (
+                    <option key={cls} value={cls}>{cls}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={isMovingStudents}
+                  onClick={async () => {
+                    const selectedIds = new Set(
+                      Object.entries(selectedStudentIds)
+                        .filter(([_, checked]) => checked)
+                        .map(([id]) => id),
+                    );
+                    const toUpdate = students
+                      .filter((st) => selectedIds.has(st.id) && st.kelas !== bulkMoveTargetClass)
+                      .map((st) => ({ ...st, kelas: bulkMoveTargetClass }));
+                    if (toUpdate.length === 0) {
+                      setBannerSuccess(`Semua santri terpilih sudah berada di kelas ${bulkMoveTargetClass}.`);
+                      setSelectedStudentIds({});
+                      return;
+                    }
+                    setIsMovingStudents(true);
+                    setBannerError('');
+                    try {
+                      await onBulkSaveStudents(toUpdate);
+                      setBannerSuccess(
+                        `${toUpdate.length} santri berhasil dipindahkan ke kelas ${bulkMoveTargetClass}.`,
+                      );
+                      setSelectedStudentIds({});
+                    } catch (err) {
+                      setBannerError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Gagal memindahkan kelas santri terpilih.',
+                      );
+                    } finally {
+                      setIsMovingStudents(false);
+                    }
+                  }}
+                  className="flex items-center gap-1 bg-amber-600 hover:bg-amber-500 active:scale-95 text-xs font-black px-3 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-50"
+                >
+                  <ArrowRightLeft size={13} />
+                  <span>{isMovingStudents ? 'Menyimpan...' : 'Pindah Kelas'}</span>
+                </button>
+              </div>
+            )}
+
             <button
               onClick={() => {
                 const selectedIds = Object.entries(selectedStudentIds)
@@ -1516,10 +1665,10 @@ export default function StudentList({
                 if (onPrintMultipleStudents) {
                   onPrintMultipleStudents(selectedIds);
                 } else {
-                  alert("Fitur Cetak Massal tidak tersedia.");
+                  setBannerError('Fitur Cetak Massal tidak tersedia.');
                 }
               }}
-              className="flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-xs font-black px-4 py-2.5 rounded-xl transition cursor-pointer"
+              className="flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-xs font-black px-4 py-2 rounded-xl transition cursor-pointer"
             >
               <Printer size={13} />
               <span>Cetak Rapor Massal</span>
@@ -1886,7 +2035,7 @@ export default function StudentList({
               </button>
             </div>
 
-            <div className="px-5 pt-4 flex gap-2 border-b border-slate-100 bg-slate-50/50 shrink-0">
+            <div className="px-5 pt-4 flex flex-wrap gap-1.5 border-b border-slate-100 bg-slate-50/50 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -1899,7 +2048,7 @@ export default function StudentList({
                     : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
-                Naikkan Semua Kelas Otomatis
+                Naikkan Semua Kelas
               </button>
               <button
                 type="button"
@@ -1915,6 +2064,20 @@ export default function StudentList({
                 }`}
               >
                 Per Kelas (Manual)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPromoTab('transfer');
+                  setPromoFeedback(null);
+                }}
+                className={`px-3.5 py-2 text-xs font-extrabold rounded-t-xl border-b-2 transition cursor-pointer ${
+                  promoTab === 'transfer'
+                    ? 'border-amber-600 text-amber-900 bg-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                Turun / Pindah Kelas
               </button>
             </div>
 
@@ -2040,16 +2203,6 @@ export default function StudentList({
                     </div>
                   )}
 
-                  <label className="flex items-center gap-2 text-slate-700 font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={includeGraduates}
-                      onChange={(e) => setIncludeGraduates(e.target.checked)}
-                      className="rounded text-indigo-700"
-                    />
-                    <span>Catat santri kelas Ma&apos;had Aly sebagai LULUS / ALUMNI</span>
-                  </label>
-
                   <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-3 space-y-2">
                     <div className="font-extrabold text-indigo-950 uppercase tracking-wide text-[10px]">
                       Pratinjau Kenaikan Otomatis ({promoSourceStudents.length} santri dari {promoSourceYear} · {promoSourceSemester}):
@@ -2063,16 +2216,19 @@ export default function StudentList({
                         {autoPromoPreview.map((row) => (
                           <div key={`${row.source}-${row.dest}`} className="flex justify-between items-center border-b last:border-b-0 border-dashed border-slate-100 py-1">
                             <span>{row.source} ({row.count} santri)</span>
-                            <span className={row.dest === GRADUATED_CLASS ? 'text-emerald-700 font-bold' : 'text-indigo-700'}>
-                              ➔ {row.dest}
+                            <span className={row.stay ? 'text-emerald-700 font-bold' : 'text-indigo-700'}>
+                              {row.stay ? `Tetap di ${row.dest}` : `➔ ${row.dest}`}
                             </span>
                           </div>
                         ))}
                       </div>
                     )}
+                    <p className="text-[10px] text-slate-500">
+                      Catatan: Santri kelas <strong>Ma&apos;had Aly</strong> tidak naik kelas atau menjadi alumni — tetap berada di Ma&apos;had Aly.
+                    </p>
                   </div>
                 </div>
-              ) : (
+              ) : promoTab === 'manual' ? (
                 <div className="space-y-3.5 text-xs">
                   <div>
                     <label className="block text-slate-700 font-bold mb-1.5">1. Pilih Kelas Asal:</label>
@@ -2110,7 +2266,6 @@ export default function StudentList({
                       {allClasses.map(c => (
                         <option key={c} value={c}>{c}</option>
                       ))}
-                      <option value={GRADUATED_CLASS}>{GRADUATED_CLASS}</option>
                     </select>
                   </div>
 
@@ -2146,7 +2301,7 @@ export default function StudentList({
                       </div>
                       <div className="flex justify-between text-slate-500">
                         <span>7. Ma&apos;had Aly</span>
-                        <span className="text-emerald-600 font-bold">➔ LULUS / ALUMNI</span>
+                        <span className="text-emerald-700 font-bold">Tetap di Ma&apos;had Aly (tanpa alumni)</span>
                       </div>
                     </div>
                   </div>
@@ -2187,7 +2342,253 @@ export default function StudentList({
                     </div>
                   )}
                 </div>
-              )}
+              ) : (() => {
+                const [tYear, tSem] = transferTermKey.split('__');
+                const transferPool =
+                  transferTermKey === 'ALL'
+                    ? students
+                    : students.filter((st) => st.tahunAjaran === tYear && st.semester === tSem);
+                const presetMatches = planStudentClassTransfers(
+                  transferPool,
+                  PENDING_DEMOTION_REQUESTS,
+                );
+                const presetToMove = presetMatches.filter((m) => m.status === 'to-move');
+
+                const pastedNames = transferPasteText
+                  .split('\n')
+                  .map(stripListPrefix)
+                  .filter(Boolean);
+                const customMatches =
+                  pastedNames.length > 0
+                    ? planStudentClassTransfers(
+                        transferPool,
+                        pastedNames.map((queryName) => ({
+                          queryName,
+                          targetClass: transferTargetClass,
+                        })),
+                      )
+                    : [];
+                const customToMove = customMatches.filter((m) => m.status === 'to-move');
+
+                const applyTransfers = async (
+                  matches: typeof presetMatches,
+                  successPrefix: string,
+                ) => {
+                  if (!onBulkSaveStudents) {
+                    setPromoFeedback({
+                      type: 'error',
+                      message: 'Fungsi simpan massal tidak tersedia.',
+                    });
+                    return;
+                  }
+                  const updatedById = new Map<string, Student>();
+                  for (const m of matches) {
+                    if (m.status !== 'to-move' || !m.student) continue;
+                    updatedById.set(m.student.id, {
+                      ...m.student,
+                      kelas: m.targetClass,
+                      ...(transferKeepGrades
+                        ? {}
+                        : {
+                            grades: {},
+                            sakit: 0,
+                            izin: 0,
+                            alpa: 0,
+                            catatan: '',
+                            akhlaq: '' as const,
+                            kerajinan: '' as const,
+                            kedisiplinan: '' as const,
+                            kerapihan: '' as const,
+                          }),
+                    });
+                  }
+                  const listToSave = Array.from(updatedById.values());
+                  if (listToSave.length === 0) {
+                    setPromoFeedback({
+                      type: 'error',
+                      message: 'Tidak ada santri yang perlu dipindahkan pada periode yang dipilih.',
+                    });
+                    return;
+                  }
+                  setIsMovingStudents(true);
+                  setPromoFeedback(null);
+                  try {
+                    await onBulkSaveStudents(listToSave);
+                    const notFound = matches.filter((m) => m.status === 'not-found').length;
+                    const suffix =
+                      notFound > 0
+                        ? ` (${notFound} nama belum ditemukan di periode ini.)`
+                        : '';
+                    setPromoFeedback({
+                      type: 'success',
+                      message: `${successPrefix} ${listToSave.length} santri berhasil dipindahkan.${suffix}`,
+                    });
+                    setBannerSuccess(
+                      `${successPrefix} ${listToSave.length} santri berhasil dipindahkan.${suffix}`,
+                    );
+                    if (successPrefix.includes('Daftar nama')) {
+                      setTransferPasteText('');
+                    }
+                  } catch (err) {
+                    setPromoFeedback({
+                      type: 'error',
+                      message:
+                        err instanceof Error
+                          ? err.message
+                          : 'Gagal menyimpan perpindahan kelas santri.',
+                    });
+                  } finally {
+                    setIsMovingStudents(false);
+                  }
+                };
+
+                return (
+                  <div className="space-y-4 text-xs">
+                    {availableStudentTerms.length > 0 && (
+                      <div className="space-y-1">
+                        <label className="block text-slate-700 font-bold">
+                          Periode Data Santri:
+                        </label>
+                        <select
+                          aria-label="Periode data santri untuk turun kelas"
+                          value={transferTermKey}
+                          onChange={(e) => {
+                            setTransferTermKey(e.target.value);
+                            setPromoFeedback(null);
+                          }}
+                          className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-amber-500"
+                        >
+                          {availableStudentTerms.map((term) => (
+                            <option
+                              key={`${term.tahunAjaran}__${term.semester}`}
+                              value={`${term.tahunAjaran}__${term.semester}`}
+                            >
+                              TA {term.tahunAjaran} · Semester {term.semester} ({term.count} santri)
+                            </option>
+                          ))}
+                          <option value="ALL">Semua Periode</option>
+                        </select>
+                      </div>
+                    )}
+
+                    <label className="flex items-center gap-2 text-slate-700 font-semibold cursor-pointer bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                      <input
+                        type="checkbox"
+                        checked={transferKeepGrades}
+                        onChange={(e) => setTransferKeepGrades(e.target.checked)}
+                        className="rounded border-slate-300 text-amber-600 focus:ring-amber-500 h-4 w-4"
+                      />
+                      <span>Pertahankan nilai, absensi, catatan &amp; biodata santri</span>
+                    </label>
+
+                    {/* Preset: 10 requested students */}
+                    <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-extrabold text-amber-950 text-[11px] uppercase tracking-wide">
+                          Daftar Penurunan Kelas (10 Santri)
+                        </p>
+                        <span className="text-[11px] font-bold text-amber-800">
+                          {presetToMove.length} siap dipindah
+                        </span>
+                      </div>
+                      <div className="bg-white border border-amber-100 rounded-lg divide-y divide-slate-100 max-h-56 overflow-y-auto">
+                        {presetMatches.map((m) => (
+                          <div
+                            key={`${m.targetClass}__${m.queryName}`}
+                            className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-800 truncate">
+                                {m.student ? m.student.nama : m.queryName}
+                              </div>
+                              <div className="text-slate-500">
+                                {m.student
+                                  ? `${m.student.kelas} → ${m.targetClass}`
+                                  : `Target: ${m.targetClass}`}
+                              </div>
+                            </div>
+                            <span
+                              className={`shrink-0 px-2 py-0.5 rounded-md font-bold text-[10px] ${
+                                m.status === 'to-move'
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : m.status === 'already-in-target'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {m.status === 'to-move'
+                                ? 'Akan Dipindah'
+                                : m.status === 'already-in-target'
+                                  ? 'Sudah Sesuai'
+                                  : m.status === 'ambiguous'
+                                    ? 'Nama Ganda'
+                                    : 'Belum Ditemukan'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isMovingStudents || presetToMove.length === 0}
+                        onClick={() =>
+                          applyTransfers(presetToMove, 'Penurunan kelas selesai:')
+                        }
+                        className="w-full flex items-center justify-center gap-1.5 bg-amber-700 hover:bg-amber-600 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+                      >
+                        <ArrowRightLeft size={14} />
+                        <span>
+                          {isMovingStudents
+                            ? 'Memindahkan...'
+                            : `Terapkan Penurunan Kelas (${presetToMove.length} Santri)`}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* General reusable paste-names transfer tool */}
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                      <p className="font-extrabold text-slate-800 text-[11px] uppercase tracking-wide">
+                        Pindah / Turunkan Santri Lain (Tempel Daftar Nama)
+                      </p>
+                      <select
+                        aria-label="Kelas tujuan daftar nama"
+                        value={transferTargetClass}
+                        onChange={(e) => setTransferTargetClass(e.target.value)}
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        {allClasses.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                      <textarea
+                        rows={3}
+                        value={transferPasteText}
+                        onChange={(e) => setTransferPasteText(e.target.value)}
+                        placeholder={'Contoh:\n1. Nama Santri A\n2. Nama Santri B'}
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      {customMatches.length > 0 && (
+                        <div className="text-[11px] text-slate-600 font-semibold">
+                          Cocok &amp; siap dipindah: <strong>{customToMove.length}</strong> dari {customMatches.length} baris.
+                        </div>
+                      )}
+                      {customToMove.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={isMovingStudents}
+                          onClick={() =>
+                            applyTransfers(customMatches, 'Daftar nama:')
+                          }
+                          className="w-full bg-indigo-700 hover:bg-indigo-600 text-white font-bold text-xs px-4 py-2 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+                        >
+                          {isMovingStudents
+                            ? 'Memindahkan...'
+                            : `Pindahkan ${customToMove.length} Santri ke ${transferTargetClass}`}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2 shrink-0">
@@ -2196,7 +2597,7 @@ export default function StudentList({
                 onClick={() => setShowPromoModal(false)}
                 className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-bold text-xs transition active:scale-95 cursor-pointer"
               >
-                Batal
+                {promoTab === 'transfer' ? 'Tutup' : 'Batal'}
               </button>
               {promoTab === 'auto' ? (
                 <button
@@ -2207,7 +2608,7 @@ export default function StudentList({
                 >
                   {isPromoting ? 'Memproses...' : 'Naikkan Semua Kelas Sekarang'}
                 </button>
-              ) : (
+              ) : promoTab === 'manual' ? (
                 <button
                   type="button"
                   disabled={isPromoting}
@@ -2216,7 +2617,7 @@ export default function StudentList({
                 >
                   {isPromoting ? 'Memproses...' : confirmDuplicateManual ? 'Ya, Tetap Eksekusi' : 'Eksekusi Naik Kelas Massal'}
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
         </div>

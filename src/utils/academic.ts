@@ -68,6 +68,11 @@ export function enrollNextTerm(
 
 export const GRADUATED_CLASS = 'LULUS / ALUMNI';
 
+export function isMahadAlyClass(kelas: string): boolean {
+  const lower = kelas.trim().toLowerCase();
+  return lower === "ma'had aly" || lower.startsWith("ma'had aly ");
+}
+
 export function getNextClassLevel(sourceClass: string): string {
   switch (sourceClass.trim()) {
     case 'Sughro Awal Putra':
@@ -89,7 +94,7 @@ export function getNextClassLevel(sourceClass: string): string {
     case "Ma'had Aly":
     case "Ma'had Aly Putra":
     case "Ma'had Aly Putri":
-      return GRADUATED_CLASS;
+      return '';
     default:
       return '';
   }
@@ -116,7 +121,6 @@ export interface BulkPromotionOptions {
   mode: 'new-term' | 'in-place';
   targetYear?: string;
   targetSemester?: 'Ganjil' | 'Genap';
-  includeGraduates?: boolean;
   resetGrades?: boolean;
   createdBy?: string;
 }
@@ -127,14 +131,13 @@ export function promoteAllStudents(
   options: BulkPromotionOptions,
 ): Student[] {
   const active = students.filter((s) => inTerm(s, sourceTerm));
-  const includeGraduates = options.includeGraduates ?? true;
   const resetGrades = options.resetGrades ?? true;
 
   if (options.mode === 'in-place') {
     return active.flatMap((s) => {
       const nextClass = getNextClassLevel(s.kelas);
+      // Ma'had Aly does not promote or graduate; leave their records untouched.
       if (!nextClass) return [];
-      if (nextClass === GRADUATED_CLASS && !includeGraduates) return [];
       return [
         {
           ...s,
@@ -166,9 +169,9 @@ export function promoteAllStudents(
   );
 
   return active.flatMap((s) => {
-    const nextClass = getNextClassLevel(s.kelas);
+    const nextClass =
+      getNextClassLevel(s.kelas) || (isMahadAlyClass(s.kelas) ? s.kelas : '');
     if (!nextClass) return [];
-    if (nextClass === GRADUATED_CLASS && !includeGraduates) return [];
     if (existingTargetNis.has(s.nis)) return [];
     existingTargetNis.add(s.nis);
     return [
@@ -347,4 +350,140 @@ export function getManagedClasses(
     })
     .map((t) => t.kelas);
 }
+
+export interface ClassTransferRequest {
+  queryName: string;
+  targetClass: string;
+}
+
+export interface ClassTransferMatch {
+  queryName: string;
+  targetClass: string;
+  student: Student | null;
+  status: 'to-move' | 'already-in-target' | 'not-found' | 'ambiguous';
+}
+
+export function normalizeStudentName(name?: string | null): string {
+  if (!name) return '';
+  return name
+    .toLowerCase()
+    .replace(/['’`´]/g, '')
+    .replace(/[.,/\\()\-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function stripListPrefix(line: string): string {
+  return line.replace(/^\s*\d+\s*[.)\-:]\s*/, '').trim();
+}
+
+function isTokenPrefixMatch(query: string, candidate: string): boolean {
+  const qTokens = normalizeStudentName(query).split(' ').filter(Boolean);
+  const cTokens = normalizeStudentName(candidate).split(' ').filter(Boolean);
+  if (qTokens.length === 0 || cTokens.length === 0) return false;
+  if (qTokens.length !== cTokens.length) return false;
+  const strongTokens = qTokens.filter((t) => t.length >= 3);
+  if (strongTokens.length < 2 && qTokens.length > 1) return false;
+  return qTokens.every((qt, idx) => {
+    const ct = cTokens[idx];
+    if (qt.length === 1) return ct.startsWith(qt);
+    return qt === ct;
+  });
+}
+
+function findMatchingStudents(pool: Student[], queryName: string): Student[] {
+  const normalizedQuery = normalizeStudentName(queryName);
+  if (!normalizedQuery) return [];
+
+  const exactMatches = pool.filter(
+    (s) => normalizeStudentName(s.nama) === normalizedQuery,
+  );
+  if (exactMatches.length > 0) return exactMatches;
+
+  const prefixMatches = pool.filter((s) =>
+    isTokenPrefixMatch(queryName, s.nama),
+  );
+  if (prefixMatches.length > 0) return prefixMatches;
+
+  // Fallback: match when all non-trivial query tokens match uniquely (handles middle-name abbreviations)
+  const qTokens = normalizedQuery.split(' ').filter(Boolean);
+  if (qTokens.filter((t) => t.length >= 3).length >= 2) {
+    const softMatches = pool.filter((s) => {
+      const cTokens = normalizeStudentName(s.nama).split(' ').filter(Boolean);
+      const used = new Set<number>();
+      return qTokens.every((qt) => {
+        const matchIdx = cTokens.findIndex((ct, idx) => {
+          if (used.has(idx)) return false;
+          if (qt.length === 1) return ct.startsWith(qt);
+          return ct === qt;
+        });
+        if (matchIdx === -1) return false;
+        used.add(matchIdx);
+        return true;
+      });
+    });
+    if (softMatches.length > 0) return softMatches;
+  }
+
+  return [];
+}
+
+export function planStudentClassTransfers(
+  pool: Student[],
+  requests: ClassTransferRequest[],
+): ClassTransferMatch[] {
+  return requests.map((req) => {
+    const matches = findMatchingStudents(pool, req.queryName);
+    if (matches.length === 0) {
+      return {
+        queryName: req.queryName,
+        targetClass: req.targetClass,
+        student: null,
+        status: 'not-found',
+      };
+    }
+    if (matches.length > 1) {
+      // If one match differs from targetClass and matches exact name, prefer exact
+      const exact = matches.filter(
+        (m) => normalizeStudentName(m.nama) === normalizeStudentName(req.queryName),
+      );
+      if (exact.length === 1) {
+        const st = exact[0];
+        return {
+          queryName: req.queryName,
+          targetClass: req.targetClass,
+          student: st,
+          status: st.kelas === req.targetClass ? 'already-in-target' : 'to-move',
+        };
+      }
+      return {
+        queryName: req.queryName,
+        targetClass: req.targetClass,
+        student: null,
+        status: 'ambiguous',
+      };
+    }
+    const st = matches[0];
+    return {
+      queryName: req.queryName,
+      targetClass: req.targetClass,
+      student: st,
+      status: st.kelas === req.targetClass ? 'already-in-target' : 'to-move',
+    };
+  });
+}
+
+export const PENDING_DEMOTION_REQUESTS: ClassTransferRequest[] = [
+  { queryName: 'Azril Ghifari Meka', targetClass: 'Sughro Tsani Putra' },
+  { queryName: "Arsil Faiz Rifa'i", targetClass: 'Sughro Tsani Putra' },
+  { queryName: 'Afra Afifah', targetClass: 'Kubro Tsani' },
+  { queryName: 'A. Daffa Al Muzaen', targetClass: 'Kubro Tsani' },
+  { queryName: 'A. Krisna Pandu', targetClass: 'Kubro Tsani' },
+  { queryName: 'Alin Afifah Thohiroh', targetClass: 'Kubro Tsani' },
+  { queryName: 'Dian Permata Sari', targetClass: 'Kubro Tsani' },
+  { queryName: 'Dianayu Ramadhani', targetClass: 'Kubro Tsani' },
+  { queryName: 'Mahesya Rizki Ramadhani', targetClass: 'Kubro Tsani' },
+  { queryName: 'Najwa Dwi Annisa', targetClass: 'Kubro Tsani' },
+];
+
 
