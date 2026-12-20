@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Printer, ArrowLeft, Download, Loader2, AlertCircle } from 'lucide-react';
 import { Student, Subject, SystemSettings, ClassTeacher, ClassSubject } from '../types';
-import { calculateClassRankings, subjectsForClass } from '../utils/academic';
+import { calculateClassRankings, formatScore, subjectsForClass, truncateDecimals } from '../utils/academic';
 import { capturePagesToPdf, isEmbeddedPreview } from '../utils/printPdf';
 import { terbilangArab, terbilangIndo } from '../utils/terbilang';
 const defaultLogo = "/logo.svg";
@@ -388,14 +388,15 @@ export default function RaportPrint({
 
           let totalScore = 0;
           const buildGradeRow = (sub: Subject, indexInCategory: number) => {
-            const score = st.grades[sub.id];
-            totalScore += score ?? 0;
+            const rawScore = st.grades[sub.id];
+            const score = rawScore !== undefined ? truncateDecimals(rawScore, 2) : undefined;
+            totalScore = truncateDecimals(totalScore + (score ?? 0), 2);
             return {
               no: indexInCategory + 1,
               nameId: sub.nameId,
               nameAr: sub.nameAr,
               kkm: sub.kkm,
-              score: score ?? '-',
+              score: score === undefined ? '-' : formatScore(score),
               spelledId: score === undefined ? '-' : terbilangIndo(score),
               spelledAr: score === undefined ? '-' : terbilangArab(score)
             };
@@ -406,8 +407,9 @@ export default function RaportPrint({
           const gradesCatC = subjectsCatC.map((sub, i) => buildGradeRow(sub, i));
 
           const totalSubjectCount = classActiveSubjects.length;
+          const formattedTotal = formatScore(totalScore);
           const averageScore = totalSubjectCount > 0 
-            ? (totalScore / totalSubjectCount).toFixed(2) 
+            ? formatScore(totalScore / totalSubjectCount) 
             : "0";
 
           const isCompact = totalSubjectCount > 7;
@@ -447,10 +449,11 @@ export default function RaportPrint({
               {(printMode === 'all' || printMode === 'cover') && (
                 <div 
                   data-pdf-page="true"
-                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-12 sm:p-16 font-sans text-black flex flex-col justify-between relative print:shadow-none print:border-none print:p-0 print:rounded-none page-break-cover"
+                  data-pdf-fullpage="true"
+                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-12 font-sans text-black flex flex-col justify-between relative print:shadow-none print:border-none print:p-0 print:rounded-none page-break-cover"
                   style={{ minHeight: '297mm' }}
                 >
-                  <div className="flex flex-col items-center justify-between h-full py-6 text-center relative z-10">
+                  <div className="flex flex-col flex-1 items-center justify-between py-6 text-center relative z-10">
                     
                     {/* Top Section: Header Title */}
                     <div className="text-center font-sans">
@@ -500,10 +503,11 @@ export default function RaportPrint({
               {(printMode === 'all' || printMode === 'biodata') && (
                 <div 
                   data-pdf-page="true"
+                  data-pdf-fullpage="true"
                   className="bg-white rounded-xl shadow-xl border border-slate-200 p-12 font-sans text-black flex flex-col justify-between relative print:shadow-none print:border-none print:p-0 print:rounded-none page-break-biodata"
                   style={{ minHeight: '297mm' }}
                 >
-                  <div className="flex flex-col justify-between h-full py-4 relative z-10">
+                  <div className="flex flex-col flex-1 justify-between py-4 relative z-10">
                     
                     {/* Header */}
                     <div className="text-center mb-8">
@@ -549,21 +553,21 @@ export default function RaportPrint({
                             <td className="py-1.5 align-top font-semibold">5.</td>
                             <td className="py-1.5 align-top">Agama</td>
                             <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">Islam</td>
+                            <td className="py-1.5 align-top text-slate-800">{st.agama || 'Islam'}</td>
                           </tr>
                           {/* 6 */}
                           <tr>
                             <td className="py-1.5 align-top font-semibold">6.</td>
                             <td className="py-1.5 align-top">Status dalam Keluarga</td>
                             <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">Anak Kandung</td>
+                            <td className="py-1.5 align-top text-slate-800">{st.statusKeluarga || 'Anak Kandung'}</td>
                           </tr>
                           {/* 7 */}
                           <tr>
                             <td className="py-1.5 align-top font-semibold">7.</td>
                             <td className="py-1.5 align-top">Anak Ke-</td>
                             <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">-</td>
+                            <td className="py-1.5 align-top text-slate-800">{st.anakKe || '-'}</td>
                           </tr>
                           {/* 8 */}
                           <tr>
@@ -600,13 +604,13 @@ export default function RaportPrint({
                             <td className="py-1 align-top"></td>
                             <td className="py-1 pl-6 align-top">a. Nama Madrasah/Sekolah</td>
                             <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">-</td>
+                            <td className="py-1 align-top text-slate-800">{st.sekolahAsal || '-'}</td>
                           </tr>
                           <tr>
                             <td className="py-1 align-top"></td>
                             <td className="py-1 pl-6 align-top">b. Alamat</td>
                             <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">-</td>
+                            <td className="py-1 align-top text-slate-800">{st.alamatSekolahAsal || '-'}</td>
                           </tr>
 
                           {/* 11 */}
@@ -644,13 +648,13 @@ export default function RaportPrint({
                             <td className="py-1 align-top"></td>
                             <td className="py-1 pl-6 align-top">a. Ayah</td>
                             <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">-</td>
+                            <td className="py-1 align-top text-slate-800">{st.pekerjaanAyah || '-'}</td>
                           </tr>
                           <tr>
                             <td className="py-1 align-top"></td>
                             <td className="py-1 pl-6 align-top">b. Ibu</td>
                             <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">-</td>
+                            <td className="py-1 align-top text-slate-800">{st.pekerjaanIbu || '-'}</td>
                           </tr>
 
                           {/* No. Handphone */}
@@ -665,9 +669,9 @@ export default function RaportPrint({
                     </div>
 
                     {/* Bottom Area: Pas Foto and Signatures */}
-                    <div className="flex justify-between items-end mt-10 px-4 print-avoid-break">
+                    <div className="flex flex-nowrap justify-between items-end gap-4 mt-10 px-4 print-avoid-break">
                       {/* Bottom Left: Pas Foto Box */}
-                      <div className="w-24 h-32 border border-slate-400 bg-slate-50 flex items-center justify-center text-[10px] text-slate-400 relative">
+                      <div className="w-24 h-32 shrink-0 border border-slate-400 bg-slate-50 flex items-center justify-center text-[10px] text-slate-400 relative">
                         {st.foto ? (
                           <img src={st.foto} alt="Foto Santri" className="w-full h-full object-cover" />
                         ) : (
@@ -676,25 +680,25 @@ export default function RaportPrint({
                       </div>
 
                       {/* Bottom Right: Signatures */}
-                      <div className="flex gap-8 text-[11px] font-sans">
-                        <div className="flex flex-col justify-between h-28 items-center text-center w-52 sm:w-60">
+                      <div className="flex flex-nowrap gap-5 text-[11px] font-sans">
+                        <div className="flex flex-col justify-between h-28 items-center text-center w-48">
                           <p className="font-semibold text-center whitespace-nowrap">Kepala Madin</p>
                           <div className="h-12 flex items-center justify-center">
                             {settings.ttdKepala && (
                               <img src={settings.ttdKepala} alt="TTD Kepala" className="h-10 object-contain" />
                             )}
                           </div>
-                          <p className="font-bold underline uppercase text-center whitespace-nowrap text-[10.5px] tracking-tight">{settings.namaKepala}</p>
+                          <p className="font-bold underline uppercase text-center text-[10px] leading-tight tracking-tight">{settings.namaKepala}</p>
                         </div>
                         
-                        <div className="flex flex-col justify-between h-28 items-center text-center w-52 sm:w-60">
+                        <div className="flex flex-col justify-between h-28 items-center text-center w-52">
                           <p className="font-semibold text-center whitespace-nowrap">Pengasuh PPTQ Al-Husna BR</p>
                           <div className="h-12 flex items-center justify-center">
                             {settings.ttdPengasuh && (
                               <img src={settings.ttdPengasuh} alt="TTD Pengasuh" className="h-10 object-contain" />
                             )}
                           </div>
-                          <p className="font-bold underline uppercase text-center whitespace-nowrap text-[10.5px] tracking-tight">{settings.namaPengasuh}</p>
+                          <p className="font-bold underline uppercase text-center text-[10px] leading-tight tracking-tight">{settings.namaPengasuh}</p>
                         </div>
                       </div>
                     </div>
@@ -707,7 +711,7 @@ export default function RaportPrint({
               {(printMode === 'all' || printMode === 'grades') && (
                 <div 
                   data-pdf-page="true"
-                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-8 sm:p-12 font-serif text-black leading-normal print:shadow-none print:border-none print:p-0 print:rounded-none page-break-grade"
+                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-10 font-serif text-black leading-normal print:shadow-none print:border-none print:p-0 print:rounded-none page-break-grade"
                   style={{ minHeight: '297mm' }} // Standard A4 height approximation
                 >
                   
@@ -729,13 +733,13 @@ export default function RaportPrint({
                       </div>
                     )}
                     
-                    {/* Traditional Double Line Divider */}
-                    <div className={`border-b-[3px] border-double border-black w-full ${isUltraCompact ? 'my-1 print:my-0.5' : 'my-2'}`} />
+                    {/* Crisp Double Line Divider (works identically in Web, Print, and PDF) */}
+                    <div className={`border-t-2 border-b border-black h-[5px] w-full ${isUltraCompact ? 'my-1 print:my-0.5' : 'my-2'}`} />
                   </div>
 
                   {/* RAPORT TITLE */}
                   <div className={`text-center ${isUltraCompact ? 'my-1 print:my-0' : 'my-2 print:my-0.5'}`}>
-                    <h2 className="text-base font-bold underline decoration-double tracking-wide print:text-xs">
+                    <h2 className="inline-block border-b-2 border-black pb-0.5 text-base font-bold tracking-wide print:text-xs">
                       LAPORAN HASIL BELAJAR SANTRI / تقرير نتائج الدراسة
                     </h2>
                   </div>
@@ -777,27 +781,27 @@ export default function RaportPrint({
                   </div>
 
                   {/* GRADES TABLE */}
-                  <div className={`overflow-x-auto ${isUltraCompact ? 'my-1.5 print:my-0.5' : isCompact ? 'my-2 print:my-1' : 'my-3 print:my-1'}`}>
-                    <table className={`w-full text-[11px] ${isUltraCompact ? 'print:text-[8px]' : isCompact ? 'print:text-[9px]' : 'print:text-[9.5px]'} border border-black border-collapse text-center`}>
+                  <div className={`overflow-x-auto print:overflow-visible ${isUltraCompact ? 'my-1.5 print:my-0.5' : isCompact ? 'my-2 print:my-1' : 'my-3 print:my-1'}`}>
+                    <table className={`w-full table-fixed text-[10.5px] ${isUltraCompact ? 'print:text-[8px]' : isCompact ? 'print:text-[9px]' : 'print:text-[9.5px]'} border border-black border-collapse text-center`}>
                       <thead>
                         <tr className="bg-slate-50 border border-black">
                           {/* LEFT HALF HEADER */}
-                          <th className={`border-r border-black ${cellCls} w-6 font-bold`} colSpan={1} rowSpan={2}>No</th>
-                          <th className={`border-r border-black ${cellCls} text-left w-48 font-bold`} rowSpan={2}>Mata Pelajaran</th>
-                          <th className={`border-r border-black ${cellCls} font-bold w-48`} colSpan={2}>Hasil Tes / الدرجات العقلية</th>
+                          <th className={`border-r border-black ${cellCls} w-[4%] font-bold align-middle`} colSpan={1} rowSpan={2}>No</th>
+                          <th className={`border-r border-black ${cellCls} text-left w-[20%] font-bold align-middle`} rowSpan={2}>Mata Pelajaran</th>
+                          <th className={`border-r border-black ${cellCls} font-bold w-[26%] align-middle`} colSpan={2}>Hasil Tes / الدرجات العقلية</th>
                           
                           {/* RIGHT HALF HEADER */}
-                          <th className={`border-r border-black ${cellCls} font-bold w-48`} colSpan={2}>الدرجات العقلية</th>
-                          <th className={`border-r border-black ${cellCls} text-right w-48 font-serif font-bold`} rowSpan={2}>المواد الدراسية</th>
-                          <th className={`${cellCls} w-6 font-serif font-bold`} rowSpan={2}>رقم</th>
+                          <th className={`border-r border-black ${cellCls} font-bold w-[26%] align-middle`} colSpan={2} dir="rtl">الدرجات العقلية</th>
+                          <th className={`border-r border-black ${cellCls} text-right w-[20%] font-serif font-bold align-middle`} rowSpan={2} dir="rtl">المواد الدراسية</th>
+                          <th className={`${cellCls} w-[4%] font-serif font-bold align-middle`} rowSpan={2} dir="rtl">رقم</th>
                         </tr>
                         <tr className="bg-slate-50 border border-black">
                           {/* Left subheaders */}
-                          <th className={`border-r border-black ${cellCls} w-10 font-bold`}>Angka</th>
-                          <th className={`border-r border-black ${cellCls} w-36 font-bold text-left`}>Huruf</th>
+                          <th className={`border-r border-black ${cellCls} w-[7%] font-bold align-middle`}>Angka</th>
+                          <th className={`border-r border-black ${cellCls} w-[19%] font-bold text-left align-middle`}>Huruf</th>
                           {/* Right subheaders */}
-                          <th className={`border-r border-black ${cellCls} w-36 font-serif font-bold text-right`}>كتابة</th>
-                          <th className={`border-r border-black ${cellCls} w-10 font-serif font-bold`}>رقما</th>
+                          <th className={`border-r border-black ${cellCls} w-[19%] font-serif font-bold text-right align-middle`} dir="rtl">كتابة</th>
+                          <th className={`border-r border-black ${cellCls} w-[7%] font-serif font-bold align-middle`} dir="rtl">رقما</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -877,10 +881,10 @@ export default function RaportPrint({
                         <tr className="border border-black font-bold bg-slate-50">
                           <td className={`${footerCellCls} border-r border-black text-center`}></td>
                           <td className={`${footerCellCls} border-r border-black text-left uppercase text-slate-900`}>Jumlah / الجملة</td>
-                          <td className={`${footerCellCls} border-r border-black text-center font-extrabold text-slate-950 text-xs`}>{totalScore}</td>
+                          <td className={`${footerCellCls} border-r border-black text-center font-extrabold text-slate-950 text-xs`}>{formattedTotal}</td>
                           <td className={`${footerCellCls} border-r border-black text-left text-[10px] font-normal italic text-slate-500`}>{terbilangIndo(totalScore)}</td>
                           <td className={`${footerCellCls} border-r border-black text-right font-serif text-[10px] font-bold text-emerald-950`} dir="rtl">{terbilangArab(totalScore)}</td>
-                          <td className={`${footerCellCls} border-r border-black text-center font-serif font-bold text-emerald-950`}>{toArabicDigits(totalScore)}</td>
+                          <td className={`${footerCellCls} border-r border-black text-center font-serif font-bold text-emerald-950`}>{toArabicDigits(formattedTotal)}</td>
                           <td className={`${footerCellCls} border-r border-black text-right font-serif uppercase text-slate-900`}>الجملة</td>
                           <td className={`${footerCellCls} text-center font-serif`}></td>
                         </tr>
@@ -891,7 +895,7 @@ export default function RaportPrint({
                           <td className={`${footerCellCls} border-r border-black text-left uppercase text-slate-900`}>Rata-rata / متوسط الدرجة</td>
                           <td className={`${footerCellCls} border-r border-black text-center font-extrabold text-slate-950 text-xs`}>{averageScore}</td>
                           <td className={`${footerCellCls} border-r border-black text-left text-[10px]`} colSpan={2}></td>
-                          <td className={`${footerCellCls} border-r border-black text-center font-serif font-bold text-emerald-950`}>{toArabicDigits(Math.round(Number(averageScore)))}</td>
+                          <td className={`${footerCellCls} border-r border-black text-center font-serif font-bold text-emerald-950`}>{toArabicDigits(averageScore)}</td>
                           <td className={`${footerCellCls} border-r border-black text-right font-serif uppercase text-slate-900`}>متوسط الدرجة</td>
                           <td className={`${footerCellCls} text-center font-serif`}></td>
                         </tr>

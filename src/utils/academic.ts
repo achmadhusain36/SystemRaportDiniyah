@@ -20,16 +20,65 @@ export function subjectsForClass(
   );
   return subjects.filter((s) => ids.has(s.id));
 }
+/**
+ * Truncates (never rounds up) a number to at most `maxDecimals` digits after
+ * the decimal point, with a tiny epsilon guard against IEEE-754 float drift
+ * (e.g. 0.29 * 100 = 28.999999999999996).
+ */
+export function truncateDecimals(value: number, maxDecimals = 2): number {
+  if (!Number.isFinite(value)) return 0;
+  const factor = Math.pow(10, maxDecimals);
+  const sign = value < 0 ? -1 : 1;
+  const abs = Math.abs(value);
+  return (sign * Math.trunc(abs * factor + 1e-9)) / factor;
+}
+
+/**
+ * Clamps a grade to [0, 100] and drops any digits beyond 2 decimal places.
+ */
+export function truncateGrade(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return truncateDecimals(Math.min(100, Math.max(0, value)), 2);
+}
+
+/**
+ * Formats a score/average/total with at most 2 decimal digits (truncated,
+ * never rounded up) and strips trailing zeros.
+ */
+export function formatScore(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  return truncateDecimals(value, 2)
+    .toFixed(2)
+    .replace(/\.?0+$/, '');
+}
+
+/**
+ * Normalizes a live text score input (accepting `.` or `,`) to digits with at
+ * most one decimal separator and at most 2 digits after it.
+ */
+export function sanitizeScoreInput(raw: string): string {
+  const normalized = raw.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const dotIndex = normalized.indexOf('.');
+  if (dotIndex === -1) return normalized;
+  const intPart = normalized.slice(0, dotIndex);
+  const decPart = normalized.slice(dotIndex + 1).replace(/\./g, '').slice(0, 2);
+  return `${intPart}.${decPart}`;
+}
+
 export function gradeSummary(student: Student, subjects: Subject[]) {
   const scores = subjects
     .map((s) => student.grades[s.id])
-    .filter((s) => Number.isFinite(s) && s >= 0 && s <= 100);
-  const total = scores.reduce((sum, score) => sum + score, 0);
+    .filter((s) => Number.isFinite(s) && s >= 0 && s <= 100)
+    .map((s) => truncateDecimals(s, 2));
+  const total = truncateDecimals(
+    scores.reduce((sum, score) => sum + score, 0),
+    2,
+  );
   return {
     total,
     entered: scores.length,
     expected: subjects.length,
-    average: subjects.length ? total / subjects.length : 0,
+    average: subjects.length ? truncateDecimals(total / subjects.length, 2) : 0,
     complete: subjects.length > 0 && scores.length === subjects.length,
   };
 }
@@ -430,6 +479,27 @@ export interface ClassTransferMatch {
   status: 'to-move' | 'already-in-target' | 'not-found' | 'ambiguous';
 }
 
+/**
+ * Capitalizes the first letter of each word (Title Case) while preserving
+ * trailing spaces for smooth live typing and keeping letters after apostrophes
+ * lowercase (e.g., "arsil faiz rifa'i" -> "Arsil Faiz Rifa'i").
+ */
+export function formatStudentNameLive(name: string): string {
+  if (!name) return '';
+  return name
+    .toLowerCase()
+    .replace(/(^|[\s\-./(])([a-z\u00C0-\u024F])/g, (_, sep: string, ch: string) => sep + ch.toUpperCase());
+}
+
+/**
+ * Formats a student name to clean Title Case with normalized spacing.
+ */
+export function formatStudentName(name?: string | null): string {
+  if (!name) return '';
+  const collapsed = name.trim().replace(/\s+/g, ' ');
+  return formatStudentNameLive(collapsed);
+}
+
 export function normalizeStudentName(name?: string | null): string {
   if (!name) return '';
   return name
@@ -552,5 +622,108 @@ export const PENDING_DEMOTION_REQUESTS: ClassTransferRequest[] = [
   { queryName: 'Mahesya Rizki Ramadhani', targetClass: 'Kubro Tsani' },
   { queryName: 'Najwa Dwi Annisa', targetClass: 'Kubro Tsani' },
 ];
+
+export interface StudentBiodataFix {
+  nis: string;
+  nama: string;
+  fields: Partial<
+    Pick<
+      Student,
+      | 'gender'
+      | 'tempatLahir'
+      | 'tanggalLahir'
+      | 'agama'
+      | 'statusKeluarga'
+      | 'anakKe'
+      | 'namaAyah'
+      | 'namaIbu'
+      | 'alamat'
+      | 'pekerjaanAyah'
+      | 'pekerjaanIbu'
+    >
+  >;
+}
+
+export const PENDING_BIODATA_FIXES: StudentBiodataFix[] = [
+  {
+    nis: '786190352',
+    nama: 'Yusuf Arifin',
+    fields: {
+      gender: 'L',
+      tempatLahir: 'Gisting',
+      tanggalLahir: '2013-03-04',
+      agama: 'Islam',
+      statusKeluarga: 'Anak Kandung',
+      anakKe: '1',
+      namaAyah: 'Poniran',
+      namaIbu: 'Lia Apriniliani',
+      alamat: 'Kota Agung, Tanggamus',
+      pekerjaanAyah: 'Wiraswasta',
+      pekerjaanIbu: 'Guru',
+    },
+  },
+  {
+    nis: '786190310',
+    nama: 'Angga Saputra',
+    fields: {
+      gender: 'L',
+      tempatLahir: 'Tanggerang',
+      tanggalLahir: '2012-09-09',
+      agama: 'Islam',
+      statusKeluarga: 'Anak Kandung',
+      anakKe: '5',
+      namaAyah: 'Tuplihudin',
+      namaIbu: 'Darmi',
+      alamat: 'Bulok, Tanggamus',
+      pekerjaanAyah: 'Wiraswasta',
+      pekerjaanIbu: 'IRT',
+    },
+  },
+  {
+    nis: '786190179',
+    nama: 'Azril Ghifari Meka',
+    fields: {
+      gender: 'L',
+      tempatLahir: 'Krui',
+      tanggalLahir: '2011-06-05',
+      agama: 'Islam',
+      statusKeluarga: 'Anak Kandung',
+      anakKe: '1',
+      namaAyah: 'Ahmad Kahfi',
+      namaIbu: 'Metriyani',
+      alamat: 'Krui, Pesisir Barat',
+      pekerjaanAyah: 'Petani',
+      pekerjaanIbu: 'IRT',
+    },
+  },
+];
+
+export function planBiodataFixes(
+  pool: Student[],
+  fixes: StudentBiodataFix[] = PENDING_BIODATA_FIXES,
+): Student[] {
+  const updates: Student[] = [];
+  for (const fix of fixes) {
+    const cleanFixNis = fix.nis.replace(/^0+/, '');
+    const normalizedFixName = normalizeStudentName(fix.nama);
+    const matched = pool.filter(
+      (s) =>
+        (s.nis && s.nis.trim().replace(/^0+/, '') === cleanFixNis) ||
+        normalizeStudentName(s.nama) === normalizedFixName,
+    );
+    for (const student of matched) {
+      const needsUpdate = (
+        Object.entries(fix.fields) as [keyof StudentBiodataFix['fields'], string | undefined][]
+      ).some(([key, val]) => (student[key] || '') !== (val || ''));
+      if (needsUpdate) {
+        updates.push({
+          ...student,
+          ...fix.fields,
+        });
+      }
+    }
+  }
+  return updates;
+}
 
 

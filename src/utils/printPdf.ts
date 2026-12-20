@@ -34,10 +34,82 @@ function cssColorToRgba(value: string): string {
     ctx.fillRect(0, 0, 1, 1);
     const data = ctx.getImageData(0, 0, 1, 1).data;
     const alpha = +(data[3] / 255).toFixed(3);
-    if (alpha === 0) return 'transparent';
+    if (alpha === 0) return 'rgba(0, 0, 0, 0)';
     return `rgba(${data[0]}, ${data[1]}, ${data[2]}, ${alpha})`;
   } catch {
     return value;
+  }
+}
+
+/**
+ * Replaces balanced CSS function calls like oklch(...), oklab(...), color-mix(...)
+ * without breaking surrounding braces, semicolons, or nested var(...) expressions.
+ */
+function replaceCssFunctions(
+  css: string,
+  fnNames: string[],
+  replacer: (match: string) => string,
+): string {
+  const startRe = new RegExp(`\\b(?:${fnNames.join('|')})\\(`, 'gi');
+  let result = '';
+  let cursor = 0;
+
+  while (cursor < css.length) {
+    startRe.lastIndex = cursor;
+    const match = startRe.exec(css);
+    if (!match) {
+      result += css.slice(cursor);
+      break;
+    }
+
+    const start = match.index;
+    let depth = 1;
+    let i = start + match[0].length;
+    while (i < css.length && depth > 0) {
+      if (css[i] === '(') depth++;
+      else if (css[i] === ')') depth--;
+      i++;
+    }
+
+    if (depth === 0) {
+      const fullExpr = css.slice(start, i);
+      result += css.slice(cursor, start) + replacer(fullExpr);
+      cursor = i;
+    } else {
+      result += css.slice(cursor, start + match[0].length);
+      cursor = start + match[0].length;
+    }
+  }
+
+  return result;
+}
+
+function sanitizeClonedStylesheets(doc: Document) {
+  const styles = Array.from(doc.querySelectorAll('style'));
+  for (const style of styles) {
+    const raw = style.textContent;
+    if (!raw || !UNSUPPORTED_COLOR_RE.test(raw)) continue;
+
+    // Resolve simple oklch/oklab/lab/lch functions via Canvas 2D first
+    let next = replaceCssFunctions(raw, ['oklch', 'oklab', 'lab', 'lch'], (expr) =>
+      expr.includes('var(') ? expr : cssColorToRgba(expr),
+    );
+    // Replace color-mix(...) safely without corrupting CSS rule structure
+    if (/\bcolor-mix\(/i.test(next)) {
+      next = replaceCssFunctions(next, ['color-mix'], () => 'rgba(0, 0, 0, 0.06)');
+    }
+    // Fallback for any remaining color(...) / var-nested oklch(...)
+    if (UNSUPPORTED_COLOR_RE.test(next)) {
+      next = replaceCssFunctions(
+        next,
+        ['oklch', 'oklab', 'lab', 'lch', 'color'],
+        (expr) => {
+          const converted = cssColorToRgba(expr);
+          return UNSUPPORTED_COLOR_RE.test(converted) ? '#334155' : converted;
+        },
+      );
+    }
+    style.textContent = next;
   }
 }
 
@@ -54,46 +126,73 @@ const COLOR_STYLE_PROPS = [
   'stroke',
 ] as const;
 
-function sanitizeClonedElementColors(clonedRoot: HTMLElement, win: Window) {
-  const all = [clonedRoot, ...Array.from(clonedRoot.querySelectorAll<HTMLElement>('*'))];
-  for (const el of all) {
-    const computed = win.getComputedStyle(el);
+function snapshotElementColors(source: HTMLElement, target: HTMLElement) {
+  const srcNodes = [source, ...Array.from(source.querySelectorAll<HTMLElement>('*'))];
+  const dstNodes = [target, ...Array.from(target.querySelectorAll<HTMLElement>('*'))];
+  const count = Math.min(srcNodes.length, dstNodes.length);
+
+  for (let i = 0; i < count; i++) {
+    const srcEl = srcNodes[i];
+    const dstEl = dstNodes[i];
+    const computed = window.getComputedStyle(srcEl);
+
     for (const prop of COLOR_STYLE_PROPS) {
       const val = computed.getPropertyValue(prop);
       if (val && UNSUPPORTED_COLOR_RE.test(val)) {
-        el.style.setProperty(prop, cssColorToRgba(val), 'important');
+        dstEl.style.setProperty(prop, cssColorToRgba(val), 'important');
       }
     }
+
     const bgImg = computed.getPropertyValue('background-image');
     if (bgImg && UNSUPPORTED_COLOR_RE.test(bgImg)) {
-      el.style.setProperty('background-image', 'none', 'important');
+      dstEl.style.setProperty('background-image', 'none', 'important');
     }
     const shadow = computed.getPropertyValue('box-shadow');
     if (shadow && UNSUPPORTED_COLOR_RE.test(shadow)) {
-      el.style.setProperty('box-shadow', 'none', 'important');
+      dstEl.style.setProperty('box-shadow', 'none', 'important');
+    }
+
+    // Keep Arabic ligatures intact inside html2canvas
+    if (dstEl.getAttribute('dir') === 'rtl') {
+      dstEl.style.setProperty('letter-spacing', '0px', 'important');
+    }
+
+    // Never clip tables or wide headers
+    const overflowX = computed.getPropertyValue('overflow-x');
+    if (overflowX === 'auto' || overflowX === 'scroll' || overflowX === 'hidden') {
+      dstEl.style.setProperty('overflow-x', 'visible', 'important');
+      dstEl.style.setProperty('overflow', 'visible', 'important');
     }
   }
 }
 
-function sanitizeClonedStylesheets(doc: Document) {
-  const styles = Array.from(doc.querySelectorAll('style'));
-  const tokenRe = /(?:oklch|oklab|lab|lch)\([^()]*\)/gi;
-  for (const style of styles) {
-    if (style.textContent && UNSUPPORTED_COLOR_RE.test(style.textContent)) {
-      style.textContent = style.textContent.replace(tokenRe, (match) =>
-        cssColorToRgba(match),
-      );
-      // Handle nested color-mix(...) fallback cleanly
-      if (/color-mix\(/i.test(style.textContent)) {
-        style.textContent = style.textContent.replace(
-          /color-mix\([^;{}]+\)/gi,
-          'rgba(0, 0, 0, 0.08)',
-        );
+async function waitForAssets(container: HTMLElement) {
+  if (document.fonts && typeof document.fonts.ready?.then === 'function') {
+    await document.fonts.ready.catch(() => undefined);
+  }
+  const images = Array.from(container.querySelectorAll<HTMLImageElement>('img'));
+  await Promise.all(
+    images.map(async (img) => {
+      if (!img.complete) {
+        await new Promise<void>((resolve) => {
+          const done = () => resolve();
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+          window.setTimeout(done, 3000);
+        });
       }
-    }
-  }
+      if (typeof img.decode === 'function') {
+        await img.decode().catch(() => undefined);
+      }
+    }),
+  );
 }
 
+/**
+ * Renders each HTML page element inside an isolated fixed-width A4 sandbox
+ * so PDF output closely matches the desktop A4 web layout even on mobile
+ * screens or inside narrow preview iframes.
+ */
 export async function downloadElementsAsPdf(
   elements: HTMLElement[],
   filename: string,
@@ -103,6 +202,9 @@ export async function downloadElementsAsPdf(
     throw new Error('Tidak ada halaman yang dapat diunduh.');
   }
 
+  const targetWidthPx = orientation === 'landscape' ? 1123 : 800;
+  const targetA4HeightPx = orientation === 'landscape' ? 794 : 1131;
+
   const pdf = new jsPDF({
     orientation,
     unit: 'mm',
@@ -110,51 +212,129 @@ export async function downloadElementsAsPdf(
     compress: true,
   });
 
-  const pageWidth = pdf.internal.pageSize.getWidth();
-  const pageHeight = pdf.internal.pageSize.getHeight();
-  const marginX = 6;
-  const marginY = 6;
-  const usableWidth = pageWidth - marginX * 2;
-  const usableHeight = pageHeight - marginY * 2;
+  const pageWidthMm = pdf.internal.pageSize.getWidth();
+  const pageHeightMm = pdf.internal.pageSize.getHeight();
+  const usePng = elements.length <= 6;
 
-  for (let i = 0; i < elements.length; i++) {
-    const el = elements[i];
-    const canvas = await html2canvas(el, {
-      scale: 2,
-      useCORS: true,
-      allowTaint: false,
-      backgroundColor: '#ffffff',
-      logging: false,
-      windowWidth: Math.max(el.scrollWidth, 800),
-      onclone: (doc) => {
-        sanitizeClonedStylesheets(doc);
-        const clonedTarget = doc.querySelector<HTMLElement>(
-          `[data-pdf-capture-index="${i}"]`,
-        );
-        if (clonedTarget && doc.defaultView) {
-          clonedTarget.style.boxShadow = 'none';
-          clonedTarget.style.borderRadius = '0';
-          clonedTarget.style.border = 'none';
-          sanitizeClonedElementColors(clonedTarget, doc.defaultView);
-        }
-      },
-    });
+  // Create an offscreen staging container with exact A4 desktop width
+  const staging = document.createElement('div');
+  staging.setAttribute('data-pdf-staging', 'true');
+  staging.style.position = 'fixed';
+  staging.style.left = '-10000px';
+  staging.style.top = '0';
+  staging.style.width = `${targetWidthPx}px`;
+  staging.style.background = '#ffffff';
+  staging.style.zIndex = '-1';
+  staging.style.pointerEvents = 'none';
+  document.body.appendChild(staging);
 
-    const imgData = canvas.toDataURL('image/jpeg', 0.92);
-    const imgRatio = canvas.width / canvas.height;
-    let renderW = usableWidth;
-    let renderH = renderW / imgRatio;
+  try {
+    for (let i = 0; i < elements.length; i++) {
+      const sourceEl = elements[i];
+      await waitForAssets(sourceEl);
 
-    if (renderH > usableHeight) {
-      renderH = usableHeight;
-      renderW = renderH * imgRatio;
+      // Deep clone into exact A4 width staging host
+      const clone = sourceEl.cloneNode(true) as HTMLElement;
+      const isFullPage = sourceEl.getAttribute('data-pdf-fullpage') === 'true';
+
+      clone.style.boxSizing = 'border-box';
+      clone.style.width = `${targetWidthPx}px`;
+      clone.style.maxWidth = `${targetWidthPx}px`;
+      clone.style.margin = '0';
+      clone.style.borderRadius = '0';
+      clone.style.boxShadow = 'none';
+      clone.style.border = 'none';
+      clone.style.backgroundColor = '#ffffff';
+      clone.style.overflow = 'visible';
+
+      if (isFullPage) {
+        clone.style.height = `${targetA4HeightPx}px`;
+        clone.style.minHeight = `${targetA4HeightPx}px`;
+        clone.style.display = 'flex';
+        clone.style.flexDirection = 'column';
+        clone.style.justifyContent = 'space-between';
+      } else {
+        clone.style.minHeight = '0';
+        clone.style.height = 'auto';
+      }
+
+      staging.innerHTML = '';
+      staging.appendChild(clone);
+
+      // Snapshot exact browser-computed colors (resolving Tailwind v4 oklch) onto the clone
+      snapshotElementColors(sourceEl, clone);
+      await waitForAssets(clone);
+
+      // Ensure flexbox & fonts settle before capture
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+      const captureHeight = Math.ceil(
+        isFullPage ? targetA4HeightPx : Math.max(clone.scrollHeight, clone.offsetHeight),
+      );
+
+      const canvas = await html2canvas(clone, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: '#ffffff',
+        logging: false,
+        width: targetWidthPx,
+        height: captureHeight,
+        windowWidth: Math.max(targetWidthPx + 100, 1280),
+        windowHeight: Math.max(captureHeight + 100, targetA4HeightPx + 100),
+        x: 0,
+        y: 0,
+        scrollX: 0,
+        scrollY: 0,
+        onclone: (clonedDoc) => {
+          sanitizeClonedStylesheets(clonedDoc);
+          const appRoot = clonedDoc.getElementById('root');
+          if (appRoot) {
+            appRoot.style.display = 'none';
+          }
+          const clonedStaging = clonedDoc.querySelector<HTMLElement>('[data-pdf-staging="true"]');
+          if (clonedStaging) {
+            clonedStaging.style.position = 'absolute';
+            clonedStaging.style.left = '0';
+            clonedStaging.style.top = '0';
+            clonedStaging.style.width = `${targetWidthPx}px`;
+            clonedStaging.style.margin = '0';
+            clonedStaging.style.padding = '0';
+            clonedStaging.style.zIndex = '1';
+          }
+          clonedDoc.documentElement.style.margin = '0';
+          clonedDoc.documentElement.style.padding = '0';
+          clonedDoc.body.style.margin = '0';
+          clonedDoc.body.style.padding = '0';
+          clonedDoc.body.style.background = '#ffffff';
+          clonedDoc.body.style.width = `${targetWidthPx}px`;
+          clonedDoc.body.style.height = `${captureHeight}px`;
+          clonedDoc.body.style.overflow = 'hidden';
+        },
+      });
+
+      const imgFormat = usePng ? 'PNG' : 'JPEG';
+      const imgData = usePng
+        ? canvas.toDataURL('image/png')
+        : canvas.toDataURL('image/jpeg', 0.94);
+
+      const imgRatio = canvas.width / canvas.height;
+      let renderW = pageWidthMm;
+      let renderH = renderW / imgRatio;
+
+      if (renderH > pageHeightMm) {
+        renderH = pageHeightMm;
+        renderW = renderH * imgRatio;
+      }
+
+      const offsetX = (pageWidthMm - renderW) / 2;
+      const offsetY = 0;
+
+      if (i > 0) pdf.addPage();
+      pdf.addImage(imgData, imgFormat, offsetX, offsetY, renderW, renderH, undefined, 'FAST');
     }
-
-    const offsetX = marginX + (usableWidth - renderW) / 2;
-    const offsetY = marginY;
-
-    if (i > 0) pdf.addPage();
-    pdf.addImage(imgData, 'JPEG', offsetX, offsetY, renderW, renderH, undefined, 'FAST');
+  } finally {
+    staging.remove();
   }
 
   const safeName = filename.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'raport.pdf';
@@ -174,16 +354,5 @@ export async function capturePagesToPdf(
   if (elements.length === 0) {
     throw new Error('Tidak ada halaman yang ditemukan untuk diunduh.');
   }
-
-  // Temporarily tag elements so html2canvas's onclone can locate each target accurately
-  elements.forEach((el, idx) => {
-    el.setAttribute('data-pdf-capture-index', String(idx));
-  });
-  try {
-    await downloadElementsAsPdf(elements, filename, orientation);
-  } finally {
-    elements.forEach((el) => {
-      el.removeAttribute('data-pdf-capture-index');
-    });
-  }
+  await downloadElementsAsPdf(elements, filename, orientation);
 }

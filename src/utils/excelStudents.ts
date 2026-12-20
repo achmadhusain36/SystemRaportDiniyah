@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { ClassSubject, Student, Subject } from '../types';
 import { INITIAL_CLASSES } from './initialData';
+import { formatStudentName, truncateGrade } from './academic';
 
 export interface ExcelWorkbookOptions {
   students: Student[];
@@ -99,7 +100,7 @@ function createWorkbookFromRows(
     };
     for (const subj of sortedSubjects) {
       const score = st.grades?.[subj.id];
-      row[`Nilai: ${subj.nameId}`] = score !== undefined ? score : '';
+      row[`Nilai: ${subj.nameId}`] = score !== undefined ? truncateGrade(score) : '';
     }
     row.Sakit = typeof st.sakit === 'number' ? st.sakit : '';
     row.Izin = typeof st.izin === 'number' ? st.izin : '';
@@ -125,9 +126,16 @@ function createWorkbookFromRows(
     'Jenis Kelamin (L/P)': st.gender || '',
     'Tempat Lahir': st.tempatLahir || '',
     'Tanggal Lahir (YYYY-MM-DD)': st.tanggalLahir || '',
+    Agama: st.agama || '',
+    'Status dalam Keluarga': st.statusKeluarga || '',
+    'Anak Ke-': st.anakKe || '',
     Alamat: st.alamat || '',
+    'Sekolah Asal': st.sekolahAsal || '',
+    'Alamat Sekolah Asal': st.alamatSekolahAsal || '',
     'Nama Ayah': st.namaAyah || '',
     'Nama Ibu': st.namaIbu || '',
+    'Pekerjaan Ayah': st.pekerjaanAyah || '',
+    'Pekerjaan Ibu': st.pekerjaanIbu || '',
     'No HP Orang Tua': st.noHpOrangTua || '',
     'Tanggal Masuk (YYYY-MM-DD)': st.tanggalMasuk || '',
   }));
@@ -194,9 +202,16 @@ function createWorkbookFromRows(
     { wch: 19 }, // Gender
     { wch: 18 }, // Tempat Lahir
     { wch: 24 }, // Tanggal Lahir
+    { wch: 12 }, // Agama
+    { wch: 22 }, // Status dalam Keluarga
+    { wch: 10 }, // Anak Ke-
     { wch: 34 }, // Alamat
+    { wch: 24 }, // Sekolah Asal
+    { wch: 26 }, // Alamat Sekolah Asal
     { wch: 22 }, // Nama Ayah
     { wch: 22 }, // Nama Ibu
+    { wch: 18 }, // Pekerjaan Ayah
+    { wch: 18 }, // Pekerjaan Ibu
     { wch: 18 }, // No HP
     { wch: 24 }, // Tanggal Masuk
   ];
@@ -439,6 +454,29 @@ function normalizeExcelDate(raw: any): string {
   if (dmyMatch) {
     return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
   }
+  const months: Record<string, string> = {
+    jan: '01', januari: '01', january: '01',
+    feb: '02', februari: '02', february: '02',
+    mar: '03', maret: '03', march: '03',
+    apr: '04', april: '04',
+    mei: '05', may: '05',
+    jun: '06', juni: '06', june: '06',
+    jul: '07', juli: '07', july: '07',
+    agu: '08', ags: '08', aug: '08', agustus: '08', august: '08',
+    sep: '09', sept: '09', september: '09',
+    okt: '10', oct: '10', oktober: '10', october: '10',
+    nov: '11', november: '11',
+    des: '12', dec: '12', desember: '12', december: '12',
+  };
+  const namedMatch = str.match(/^(\d{1,2})[\s\-/]+([a-zA-Z]+)[\s\-/]+(\d{2}|\d{4})$/);
+  if (namedMatch) {
+    const mm = months[namedMatch[2].toLowerCase()];
+    if (mm) {
+      const yrRaw = namedMatch[3];
+      const yyyy = yrRaw.length === 2 ? (Number(yrRaw) >= 50 ? `19${yrRaw}` : `20${yrRaw}`) : yrRaw;
+      return `${yyyy}-${mm}-${namedMatch[1].padStart(2, '0')}`;
+    }
+  }
   return str;
 }
 
@@ -534,7 +572,7 @@ export function parseStudentsExcel(
       const taCol = findColumnEntry(row, ['Tahun Ajaran', 'tahunajaran', 'th ajaran']);
 
       const nis = nisCol.value !== undefined && nisCol.value !== null ? String(nisCol.value).trim() : '';
-      const nama = namaCol.value !== undefined && namaCol.value !== null ? String(namaCol.value).trim() : '';
+      const nama = namaCol.value !== undefined && namaCol.value !== null ? formatStudentName(String(namaCol.value)) : '';
       const rawKelas = kelasCol.value !== undefined && kelasCol.value !== null ? String(kelasCol.value).trim() : '';
       const rawSem = semCol.value !== undefined && semCol.value !== null ? String(semCol.value).trim() : '';
       const rawTa = taCol.value !== undefined && taCol.value !== null ? String(taCol.value).trim() : '';
@@ -611,9 +649,16 @@ export function parseStudentsExcel(
       const genderCol = findColumnEntry(row, ['Jenis Kelamin (L/P)', 'Jenis Kelamin', 'Gender', 'L/P', 'JK']);
       const tempatLahirCol = findColumnEntry(row, ['Tempat Lahir']);
       const tanggalLahirCol = findColumnEntry(row, ['Tanggal Lahir (YYYY-MM-DD)', 'Tanggal Lahir', 'Tgl Lahir']);
-      const alamatCol = findColumnEntry(row, ['Alamat', 'Alamat Lengkap']);
+      const agamaCol = findColumnEntry(row, ['Agama']);
+      const statusKeluargaCol = findColumnEntry(row, ['Status dalam Keluarga', 'Status Keluarga', 'Status']);
+      const anakKeCol = findColumnEntry(row, ['Anak Ke-', 'Anak Ke']);
+      const alamatCol = findColumnEntry(row, ['Alamat', 'Alamat Lengkap', 'Alamat Orang Tua']);
+      const sekolahAsalCol = findColumnEntry(row, ['Sekolah Asal', 'Madrasah/Sekolah Asal', 'Asal Sekolah']);
+      const alamatSekolahAsalCol = findColumnEntry(row, ['Alamat Sekolah Asal', 'Alamat Sekolah']);
       const namaAyahCol = findColumnEntry(row, ['Nama Ayah', 'Ayah']);
       const namaIbuCol = findColumnEntry(row, ['Nama Ibu', 'Ibu']);
+      const pekerjaanAyahCol = findColumnEntry(row, ['Pekerjaan Ayah']);
+      const pekerjaanIbuCol = findColumnEntry(row, ['Pekerjaan Ibu']);
       const noHpCol = findColumnEntry(row, ['No HP Orang Tua', 'No HP', 'No WA', 'WhatsApp', 'No. HP / WhatsApp Wali']);
       const tanggalMasukCol = findColumnEntry(row, ['Tanggal Masuk (YYYY-MM-DD)', 'Tanggal Masuk', 'Tgl Masuk']);
 
@@ -626,9 +671,9 @@ export function parseStudentsExcel(
           `Nilai ${subj.nameId}`,
         ]);
         if (gradeCol.found && gradeCol.value !== undefined && gradeCol.value !== '') {
-          const parsedScore = parseFloat(String(gradeCol.value));
+          const parsedScore = parseFloat(String(gradeCol.value).replace(',', '.'));
           if (!Number.isNaN(parsedScore)) {
-            parsedGrades[subj.id] = Math.min(100, Math.max(0, parsedScore));
+            parsedGrades[subj.id] = truncateGrade(parsedScore);
           }
         }
       }
@@ -691,15 +736,36 @@ export function parseStudentsExcel(
           tanggalLahir: tanggalLahirCol.found
             ? normalizeExcelDate(tanggalLahirCol.value)
             : existing.tanggalLahir,
+          agama: agamaCol.found
+            ? String(agamaCol.value ?? '').trim()
+            : existing.agama,
+          statusKeluarga: statusKeluargaCol.found
+            ? String(statusKeluargaCol.value ?? '').trim()
+            : existing.statusKeluarga,
+          anakKe: anakKeCol.found
+            ? String(anakKeCol.value ?? '').trim()
+            : existing.anakKe,
           alamat: alamatCol.found
             ? String(alamatCol.value ?? '').trim()
             : existing.alamat,
+          sekolahAsal: sekolahAsalCol.found
+            ? String(sekolahAsalCol.value ?? '').trim()
+            : existing.sekolahAsal,
+          alamatSekolahAsal: alamatSekolahAsalCol.found
+            ? String(alamatSekolahAsalCol.value ?? '').trim()
+            : existing.alamatSekolahAsal,
           namaAyah: namaAyahCol.found
             ? String(namaAyahCol.value ?? '').trim()
             : existing.namaAyah,
           namaIbu: namaIbuCol.found
             ? String(namaIbuCol.value ?? '').trim()
             : existing.namaIbu,
+          pekerjaanAyah: pekerjaanAyahCol.found
+            ? String(pekerjaanAyahCol.value ?? '').trim()
+            : existing.pekerjaanAyah,
+          pekerjaanIbu: pekerjaanIbuCol.found
+            ? String(pekerjaanIbuCol.value ?? '').trim()
+            : existing.pekerjaanIbu,
           noHpOrangTua: noHpCol.found
             ? String(noHpCol.value ?? '').trim()
             : existing.noHpOrangTua,
@@ -749,9 +815,16 @@ export function parseStudentsExcel(
           gender: genderCol.found ? parseGender(genderCol.value) : '',
           tempatLahir: tempatLahirCol.found ? String(tempatLahirCol.value ?? '').trim() : undefined,
           tanggalLahir: tanggalLahirCol.found ? normalizeExcelDate(tanggalLahirCol.value) : undefined,
+          agama: agamaCol.found ? String(agamaCol.value ?? '').trim() : undefined,
+          statusKeluarga: statusKeluargaCol.found ? String(statusKeluargaCol.value ?? '').trim() : undefined,
+          anakKe: anakKeCol.found ? String(anakKeCol.value ?? '').trim() : undefined,
           alamat: alamatCol.found ? String(alamatCol.value ?? '').trim() : undefined,
+          sekolahAsal: sekolahAsalCol.found ? String(sekolahAsalCol.value ?? '').trim() : undefined,
+          alamatSekolahAsal: alamatSekolahAsalCol.found ? String(alamatSekolahAsalCol.value ?? '').trim() : undefined,
           namaAyah: namaAyahCol.found ? String(namaAyahCol.value ?? '').trim() : undefined,
           namaIbu: namaIbuCol.found ? String(namaIbuCol.value ?? '').trim() : undefined,
+          pekerjaanAyah: pekerjaanAyahCol.found ? String(pekerjaanAyahCol.value ?? '').trim() : undefined,
+          pekerjaanIbu: pekerjaanIbuCol.found ? String(pekerjaanIbuCol.value ?? '').trim() : undefined,
           noHpOrangTua: noHpCol.found ? String(noHpCol.value ?? '').trim() : undefined,
           tanggalMasuk: tanggalMasukCol.found ? normalizeExcelDate(tanggalMasukCol.value) : undefined,
           grades: parsedGrades,

@@ -4,16 +4,19 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, 
 import { Student, ClassTeacher, Subject, UserAccount, ClassSubject, SystemSettings } from '../types';
 import {
   calculateClassRankings,
+  formatScore,
   getManagedClasses,
   getNextAcademicYear,
   getNextClassLevel,
   GRADUATED_CLASS,
   isMahadAlyClass,
   PENDING_DEMOTION_REQUESTS,
+  planBiodataFixes,
   planStudentClassTransfers,
   promoteAllStudents,
   stripListPrefix,
   subjectsForClass,
+  truncateDecimals,
 } from '../utils/academic';
 import { capturePagesToPdf, isEmbeddedPreview } from '../utils/printPdf';
 import { INITIAL_CLASSES } from '../utils/initialData';
@@ -22,6 +25,14 @@ import {
   downloadStudentsExcel,
   parseStudentsExcel,
 } from '../utils/excelStudents';
+import {
+  planSughroAwalPutraImport,
+  SUGHRO_AWAL_PUTRA_BIODATA,
+} from '../utils/presetSughroAwalPutra';
+import {
+  planSughroAwalPutriImport,
+  SUGHRO_AWAL_PUTRI_BIODATA,
+} from '../utils/presetSughroAwalPutri';
 const defaultLogo = "/logo.svg";
 
 interface StudentListProps {
@@ -290,7 +301,7 @@ export default function StudentList({
       
       const subjectData = sortedSubjects.map(subj => {
         const score = st.grades[subj.id];
-        return score !== undefined ? score : '';
+        return score !== undefined ? truncateDecimals(score, 2) : '';
       });
 
       return [...baseData, ...subjectData];
@@ -906,8 +917,8 @@ export default function StudentList({
               <tbody>
                 {studentsInClass.map((st, i) => {
                   const rankEntry = classRanks[st.id];
-                  const sTotals = rankEntry ? rankEntry.total : 0;
-                  const sAverage = activeClassSubjects.length > 0 && rankEntry ? rankEntry.average.toFixed(2) : '0';
+                  const sTotals = rankEntry ? formatScore(rankEntry.total) : '0';
+                  const sAverage = activeClassSubjects.length > 0 && rankEntry ? formatScore(rankEntry.average) : '0';
                   const rank = rankEntry ? rankEntry.rank : '-';
                   return (
                     <tr key={st.id} className="border-b border-slate-800 hover:bg-slate-50">
@@ -916,7 +927,7 @@ export default function StudentList({
                       <td className="p-1 border border-slate-800 font-bold">{st.nama}</td>
                       {activeClassSubjects.map(sub => (
                         <td key={sub.id} className="p-1 border border-slate-800 text-center font-mono font-semibold">
-                          {st.grades[sub.id] !== undefined ? st.grades[sub.id] : '-'}
+                          {st.grades[sub.id] !== undefined ? formatScore(st.grades[sub.id]) : '-'}
                         </td>
                       ))}
                       <td className="p-1 border border-slate-800 text-center font-bold font-mono text-indigo-900">{sTotals}</td>
@@ -1087,6 +1098,7 @@ export default function StudentList({
               <div 
                 key={st.id} 
                 data-pdf-page="true"
+                data-pdf-fullpage="true"
                 className="max-w-[800px] mx-auto my-6 bg-white p-12 border border-slate-200 shadow-sm print:shadow-none print:border-none print:my-0 print:p-0 print:break-after-page min-h-[1050px] flex flex-col justify-between"
               >
                 <div>
@@ -1130,14 +1142,39 @@ export default function StudentList({
                     </div>
 
                     <div className="grid grid-cols-12 gap-2 py-1.5 border-b border-dashed border-slate-200">
+                      <span className="col-span-4 font-bold text-slate-500">Agama</span>
+                      <span className="col-span-8 font-extrabold text-slate-950">{st.agama || 'Islam'}</span>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2 py-1.5 border-b border-dashed border-slate-200">
+                      <span className="col-span-4 font-bold text-slate-500">Status / Anak Ke-</span>
+                      <span className="col-span-8 font-extrabold text-slate-950">
+                        {st.statusKeluarga || 'Anak Kandung'}{st.anakKe ? ` (Anak ke-${st.anakKe})` : ''}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2 py-1.5 border-b border-dashed border-slate-200">
                       <span className="col-span-4 font-bold text-slate-500">Nama Ayah Kandung</span>
-                      <span className="col-span-8 font-extrabold text-slate-950">{st.namaAyah || '-'}</span>
+                      <span className="col-span-8 font-extrabold text-slate-950">
+                        {st.namaAyah || '-'}{st.pekerjaanAyah ? ` (${st.pekerjaanAyah})` : ''}
+                      </span>
                     </div>
 
                     <div className="grid grid-cols-12 gap-2 py-1.5 border-b border-dashed border-slate-200">
                       <span className="col-span-4 font-bold text-slate-500">Nama Ibu Kandung</span>
-                      <span className="col-span-8 font-extrabold text-slate-950">{st.namaIbu || '-'}</span>
+                      <span className="col-span-8 font-extrabold text-slate-950">
+                        {st.namaIbu || '-'}{st.pekerjaanIbu ? ` (${st.pekerjaanIbu})` : ''}
+                      </span>
                     </div>
+
+                    {(st.sekolahAsal || st.alamatSekolahAsal) && (
+                      <div className="grid grid-cols-12 gap-2 py-1.5 border-b border-dashed border-slate-200">
+                        <span className="col-span-4 font-bold text-slate-500">Sekolah Asal</span>
+                        <span className="col-span-8 font-semibold text-slate-800">
+                          {st.sekolahAsal || '-'}{st.alamatSekolahAsal ? ` (${st.alamatSekolahAsal})` : ''}
+                        </span>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-12 gap-2 py-1.5 border-b border-dashed border-slate-200">
                       <span className="col-span-4 font-bold text-slate-500">Alamat Tinggal</span>
@@ -1329,6 +1366,148 @@ export default function StudentList({
           </button>
         </div>
       )}
+
+      {userRole === 'admin' && (() => {
+        const biodataFixesToApply = planBiodataFixes(activeTermStudents);
+        if (biodataFixesToApply.length === 0 || !onBulkSaveStudents) return null;
+        return (
+          <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-sky-950 space-y-0.5">
+              <p className="font-extrabold">
+                Perbaikan biodata siap diterapkan untuk {biodataFixesToApply.length} data santri
+              </p>
+              <p className="text-sky-800">
+                Melengkapi TTL, Agama, Status Keluarga, Anak Ke-, Nama &amp; Pekerjaan Orang Tua, serta Alamat untuk <strong>Yusuf Arifin</strong>, <strong>Angga Saputra</strong>, dan <strong>Azril Ghifari Meka</strong> sesuai data terbaru.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  await onBulkSaveStudents(biodataFixesToApply);
+                  setBannerSuccess(
+                    `Biodata ${biodataFixesToApply.length} data santri berhasil diperbarui.`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Gagal memperbarui biodata santri.',
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-sky-700 hover:bg-sky-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : 'Terapkan Perbaikan Biodata'}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        if (!onBulkSaveStudents) return null;
+        const sapPlan = planSughroAwalPutraImport(
+          students,
+          { tahunAjaran: activeTahunAjaran, semester: activeSemester },
+          currentUser?.username || 'admin',
+        );
+        if (sapPlan.toSave.length === 0) return null;
+        const parts: string[] = [];
+        if (sapPlan.createCount > 0) parts.push(`${sapPlan.createCount} santri baru`);
+        if (sapPlan.updateCount > 0) parts.push(`${sapPlan.updateCount} pembaruan biodata`);
+        return (
+          <div className="p-4 bg-indigo-50 border border-indigo-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-indigo-950 space-y-0.5">
+              <p className="font-extrabold">
+                Data PDF Sughro Awal Putra siap dimasukkan ({parts.join(' & ')})
+              </p>
+              <p className="text-indigo-800">
+                Memasukkan dan melengkapi biodata {SUGHRO_AWAL_PUTRA_BIODATA.length} santri unik kelas <strong>Sughro Awal Putra</strong> untuk periode <strong>{activeTahunAjaran} ({activeSemester})</strong>. Nilai, kehadiran, catatan, dan foto santri yang sudah ada tetap aman.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  await onBulkSaveStudents(sapPlan.toSave);
+                  setBannerSuccess(
+                    `Data Sughro Awal Putra berhasil disimpan (${parts.join(' & ')}).`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Gagal memasukkan data Sughro Awal Putra.',
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : 'Masukkan Data Sughro Awal Putra'}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        if (!onBulkSaveStudents) return null;
+        const saputriPlan = planSughroAwalPutriImport(
+          students,
+          { tahunAjaran: activeTahunAjaran, semester: activeSemester },
+          currentUser?.username || 'admin',
+        );
+        if (saputriPlan.toSave.length === 0) return null;
+        const parts: string[] = [];
+        if (saputriPlan.createCount > 0) parts.push(`${saputriPlan.createCount} santri baru`);
+        if (saputriPlan.updateCount > 0) parts.push(`${saputriPlan.updateCount} pembaruan biodata`);
+        return (
+          <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-rose-950 space-y-0.5">
+              <p className="font-extrabold">
+                Data PDF Sughro Awal Putri siap dimasukkan ({parts.join(' & ')})
+              </p>
+              <p className="text-rose-800">
+                Memasukkan dan melengkapi biodata {SUGHRO_AWAL_PUTRI_BIODATA.length} santri kelas <strong>Sughro Awal Putri</strong> untuk periode <strong>{activeTahunAjaran} ({activeSemester})</strong>. Nilai, kehadiran, catatan, dan foto santri yang sudah ada tetap aman.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  await onBulkSaveStudents(saputriPlan.toSave);
+                  setBannerSuccess(
+                    `Data Sughro Awal Putri berhasil disimpan (${parts.join(' & ')}).`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Gagal memasukkan data Sughro Awal Putri.',
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-rose-700 hover:bg-rose-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : 'Masukkan Data Sughro Awal Putri'}
+            </button>
+          </div>
+        );
+      })()}
 
       {userRole === 'admin' && (() => {
         const alumniInActive = activeTermStudents.filter(
@@ -2744,13 +2923,14 @@ export default function StudentList({
           subjects.forEach(sub => {
             const score = termData.grades[sub.id];
             if (score !== undefined) {
-              termGrades[sub.nameId] = score;
-              totalScore += score;
+              const cleanedScore = truncateDecimals(score, 2);
+              termGrades[sub.nameId] = cleanedScore;
+              totalScore += cleanedScore;
               count++;
             }
           });
           
-          termGrades['Rata-rata'] = count > 0 ? parseFloat((totalScore / count).toFixed(1)) : 0;
+          termGrades['Rata-rata'] = count > 0 ? truncateDecimals(totalScore / count, 2) : 0;
           return termGrades;
         });
 
@@ -2882,7 +3062,7 @@ export default function StudentList({
                                   <td key={h.id} className="p-3 text-center border-l border-slate-150 font-bold">
                                     {val !== undefined ? (
                                       <span className={val >= sub.kkm ? "text-emerald-700" : "text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded font-black"}>
-                                        {val}
+                                        {formatScore(val)}
                                       </span>
                                     ) : (
                                       <span className="text-slate-300">-</span>
@@ -2902,11 +3082,11 @@ export default function StudentList({
                             let count = 0;
                             subjects.forEach(sub => {
                               if (h.grades[sub.id] !== undefined) {
-                                total += h.grades[sub.id];
+                                total += truncateDecimals(h.grades[sub.id], 2);
                                 count++;
                               }
                             });
-                            const avg = count > 0 ? (total / count).toFixed(1) : '-';
+                            const avg = count > 0 ? formatScore(total / count) : '-';
                             return (
                               <td key={h.id} className="p-3 text-center border-l border-emerald-100 text-emerald-800 font-black text-xs">
                                 {avg}

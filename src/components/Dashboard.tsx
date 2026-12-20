@@ -25,6 +25,7 @@ import {
 } from '../types';
 import {
   assignCompetitionRanks,
+  formatScore,
   gradeSummary,
   inTerm,
   subjectsForClass,
@@ -408,7 +409,7 @@ export default function Dashboard({
                     <small>{entry.student.kelas}</small>
                   </span>
                   <strong className="ranking-score">
-                    {entry.average.toFixed(1)}
+                    {formatScore(entry.average)}
                   </strong>
                   <ChevronIcon />
                 </button>
@@ -490,7 +491,7 @@ export default function Dashboard({
                     <td>{student.kelas}</td>
                     <td>{subject.nameId}</td>
                     <td>
-                      <strong>{student.grades[subject.id]}</strong> /{' '}
+                      <strong>{formatScore(student.grades[subject.id])}</strong> /{' '}
                       {subject.kkm}
                     </td>
                     <td>

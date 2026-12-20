@@ -41,6 +41,13 @@ export interface Student {
   alamat?: string;
   namaAyah?: string;
   namaIbu?: string;
+  agama?: string;
+  statusKeluarga?: string;
+  anakKe?: string;
+  sekolahAsal?: string;
+  alamatSekolahAsal?: string;
+  pekerjaanAyah?: string;
+  pekerjaanIbu?: string;
   tanggalMasuk?: string;
   foto?: string; // Base64 student photo string
   namaArab?: string;

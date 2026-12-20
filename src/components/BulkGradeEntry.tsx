@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Save, HelpCircle, ArrowRight, Table, Copy, BookOpen } from 'lucide-react';
 import { Student, Subject, ClassTeacher, ClassSubject, UserAccount } from '../types';
-import { getManagedClasses } from '../utils/academic';
+import { formatScore, getManagedClasses, sanitizeScoreInput, truncateGrade } from '../utils/academic';
 
 interface BulkGradeEntryProps {
   students: Student[];
@@ -69,7 +69,7 @@ export default function BulkGradeEntry({
       const initialGrades: Record<string, string> = {};
       activeTermStudents.forEach(st => {
         const score = st.grades[Number(selectedSubjectId)];
-        initialGrades[st.id] = score !== undefined ? String(score) : '';
+        initialGrades[st.id] = score !== undefined ? formatScore(score) : '';
       });
       setGradesState(initialGrades);
     } else {
@@ -78,12 +78,19 @@ export default function BulkGradeEntry({
   }, [selectedClass, selectedSubjectId, students, activeSemester, activeTahunAjaran]);
 
   const handleGradeChange = (studentId: string, val: string) => {
-    // Basic formatting constraint to only accept digits or empty
-    if (val === '' || /^\d+$/.test(val)) {
-      const num = Number(val);
-      if (val === '' || (num >= 0 && num <= 100)) {
-        setGradesState(prev => ({ ...prev, [studentId]: val }));
-      }
+    if (val === '') {
+      setGradesState(prev => ({ ...prev, [studentId]: '' }));
+      return;
+    }
+    const sanitized = sanitizeScoreInput(val);
+    if (sanitized === '') return;
+    if (sanitized === '.') {
+      setGradesState(prev => ({ ...prev, [studentId]: '0.' }));
+      return;
+    }
+    const num = Number(sanitized);
+    if (Number.isFinite(num) && num >= 0 && num <= 100) {
+      setGradesState(prev => ({ ...prev, [studentId]: sanitized }));
     }
   };
 
@@ -107,14 +114,17 @@ export default function BulkGradeEntry({
   };
 
   const handleBulkSet = () => {
-    if (bulkVal === '' || isNaN(Number(bulkVal)) || Number(bulkVal) < 0 || Number(bulkVal) > 100) {
+    const sanitizedBulk = sanitizeScoreInput(bulkVal);
+    if (sanitizedBulk === '' || sanitizedBulk === '.' || isNaN(Number(sanitizedBulk)) || Number(sanitizedBulk) < 0 || Number(sanitizedBulk) > 100) {
       alert("Harap masukkan nilai default antara 0 - 100!");
       return;
     }
+    const formattedBulk = formatScore(Number(sanitizedBulk));
     const updated: Record<string, string> = {};
     activeTermStudents.forEach(st => {
-      updated[st.id] = bulkVal;
+      updated[st.id] = formattedBulk;
     });
+    setBulkVal(formattedBulk);
     setGradesState(updated);
   };
 
@@ -150,7 +160,12 @@ export default function BulkGradeEntry({
         const scoreStr = gradesState[st.id];
         const newGrades = { ...st.grades };
         if (scoreStr !== undefined && scoreStr.trim() !== '') {
-          newGrades[subjectIdNum] = parseInt(scoreStr, 10);
+          const parsed = parseFloat(scoreStr.replace(',', '.'));
+          if (Number.isFinite(parsed)) {
+            newGrades[subjectIdNum] = truncateGrade(parsed);
+          } else {
+            delete newGrades[subjectIdNum];
+          }
         } else {
           delete newGrades[subjectIdNum];
         }
@@ -253,8 +268,10 @@ export default function BulkGradeEntry({
                   type="number"
                   min="0"
                   max="100"
+                  step="0.01"
+                  inputMode="decimal"
                   value={bulkVal}
-                  onChange={(e) => setBulkVal(e.target.value)}
+                  onChange={(e) => setBulkVal(e.target.value === '' ? '' : sanitizeScoreInput(e.target.value))}
                   className="w-16 text-center outline-none text-xs font-black text-slate-800"
                   placeholder="Nilai"
                 />
@@ -325,6 +342,7 @@ export default function BulkGradeEntry({
                           <input
                             ref={(el) => { inputRefs.current[st.id] = el; }}
                             type="text"
+                            inputMode="decimal"
                             value={score}
                             onChange={(e) => handleGradeChange(st.id, e.target.value)}
                             onKeyDown={(e) => handleKeyDown(e, index, st.id)}

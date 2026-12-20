@@ -3,6 +3,9 @@ import {
   buildRosterOverhaulClassSubjects,
   calculateClassRankings,
   enrollNextTerm,
+  formatScore,
+  formatStudentName,
+  formatStudentNameLive,
   getManagedClasses,
   getNextAcademicYear,
   getNextClassLevel,
@@ -13,12 +16,26 @@ import {
   normalizeStudentName,
   normalizeTeacherName,
   PENDING_DEMOTION_REQUESTS,
+  planBiodataFixes,
   planStudentClassTransfers,
   promoteAllStudents,
   stripListPrefix,
   subjectsForClass,
+  sanitizeScoreInput,
+  truncateDecimals,
+  truncateGrade,
 } from '../src/utils/academic';
+import { terbilangArab, terbilangIndo } from '../src/utils/terbilang';
+import { validateStudent } from '../src/utils/validators';
 import { INITIAL_TEACHERS } from '../src/utils/initialData';
+import {
+  planSughroAwalPutraImport,
+  SUGHRO_AWAL_PUTRA_BIODATA,
+} from '../src/utils/presetSughroAwalPutra';
+import {
+  planSughroAwalPutriImport,
+  SUGHRO_AWAL_PUTRI_BIODATA,
+} from '../src/utils/presetSughroAwalPutri';
 import { settings, student, subjects, mappings } from './fixtures';
 describe('academic periods', () => {
   it('excludes past semesters and years', () => {
@@ -257,5 +274,201 @@ describe('class ranking calculation', () => {
     expect(ranks.r2).toMatchObject({ rank: 1, total: 170, average: 85, entered: 2, complete: true, totalStudents: 4 });
     expect(ranks.r3).toMatchObject({ rank: 3, total: 150, average: 75, entered: 2, complete: true, totalStudents: 4 });
     expect(ranks.r4).toMatchObject({ rank: 4, total: 0, average: 0, entered: 0, complete: false, totalStudents: 4 });
+  });
+});
+
+describe('student name auto-capitalization', () => {
+  it('formats names to Title Case while preserving apostrophe suffixes and hyphens', () => {
+    expect(formatStudentName('azril ghifari meka')).toBe('Azril Ghifari Meka');
+    expect(formatStudentName('NAJWA DWI ANNISA')).toBe('Najwa Dwi Annisa');
+    expect(formatStudentName("arsil faiz rifa'i")).toBe("Arsil Faiz Rifa'i");
+    expect(formatStudentName('  a.   daffa al-muzaen  ')).toBe('A. Daffa Al-Muzaen');
+    expect(formatStudentNameLive('muhammad ')).toBe('Muhammad ');
+  });
+});
+
+describe('preset biodata fixes', () => {
+  it('plans biodata updates for Yusuf Arifin, Angga Saputra, and Azril Ghifari Meka by NIS or name', () => {
+    const pool = [
+      { ...student, id: 'b1', nis: '786190352', nama: 'Yusuf Arifin' },
+      { ...student, id: 'b2', nis: '786190310', nama: 'Angga Saputra' },
+      { ...student, id: 'b3', nis: '786190179', nama: 'Azril Ghifari Meka' },
+    ];
+    const updates = planBiodataFixes(pool);
+    expect(updates).toHaveLength(3);
+    expect(updates[0]).toMatchObject({
+      id: 'b1',
+      tempatLahir: 'Gisting',
+      tanggalLahir: '2013-03-04',
+      anakKe: '1',
+      namaAyah: 'Poniran',
+      namaIbu: 'Lia Apriniliani',
+      pekerjaanAyah: 'Wiraswasta',
+      pekerjaanIbu: 'Guru',
+    });
+    expect(updates[1]).toMatchObject({
+      id: 'b2',
+      tempatLahir: 'Tanggerang',
+      tanggalLahir: '2012-09-09',
+      anakKe: '5',
+      pekerjaanIbu: 'IRT',
+    });
+    expect(updates[2]).toMatchObject({
+      id: 'b3',
+      tempatLahir: 'Krui',
+      tanggalLahir: '2011-06-05',
+      pekerjaanAyah: 'Petani',
+    });
+    expect(planBiodataFixes(updates)).toEqual([]);
+  });
+});
+
+describe('Sughro Awal Putra PDF biodata preset', () => {
+  it('contains 49 unique students with unique NIS values', () => {
+    expect(SUGHRO_AWAL_PUTRA_BIODATA).toHaveLength(49);
+    const nisSet = new Set(SUGHRO_AWAL_PUTRA_BIODATA.map((s) => s.nis));
+    expect(nisSet.size).toBe(49);
+
+    const novan = SUGHRO_AWAL_PUTRA_BIODATA.find((s) => s.nama === 'Novan Hansen Defansyah');
+    const khoirul = SUGHRO_AWAL_PUTRA_BIODATA.find((s) => s.nama === 'Khoirul Rahman');
+    const rifqi = SUGHRO_AWAL_PUTRA_BIODATA.find((s) => s.nama === 'Rifqi Ardiansyah');
+    expect(novan?.nis).toBe('786190416');
+    expect(khoirul?.nis).toBe('786190486');
+    expect(rifqi?.pekerjaanAyah).toBe('Wiraswasta');
+  });
+
+  it('creates missing students, preserves grades on existing matches, and is idempotent', () => {
+    const emptyPlan = planSughroAwalPutraImport([], settings, 'admin');
+    expect(emptyPlan.createCount).toBe(49);
+    expect(emptyPlan.updateCount).toBe(0);
+    expect(emptyPlan.toSave).toHaveLength(49);
+    expect(emptyPlan.toSave.every((s) => s.kelas === 'Sughro Awal Putra' && s.gender === 'L')).toBe(true);
+
+    const existing = {
+      ...student,
+      id: 'existing-rofiq',
+      nis: '786190407',
+      nama: 'Rofiq Al Nizar',
+      kelas: 'Sughro Awal Putra',
+      grades: { 1: 92, 2: 88 },
+      sakit: 1,
+      izin: 2,
+      catatan: 'Rajin belajar',
+    };
+    const mixedPlan = planSughroAwalPutraImport([existing], settings, 'admin');
+    expect(mixedPlan.createCount).toBe(48);
+    expect(mixedPlan.updateCount).toBe(1);
+    const updatedRofiq = mixedPlan.toSave.find((s) => s.id === 'existing-rofiq');
+    expect(updatedRofiq).toMatchObject({
+      namaAyah: 'Supomo',
+      namaIbu: 'Srijayatun',
+      tempatLahir: 'Suoh',
+      tanggalLahir: '2013-07-01',
+      grades: { 1: 92, 2: 88 },
+      sakit: 1,
+      izin: 2,
+      catatan: 'Rajin belajar',
+    });
+
+    const mergedRoster = [
+      ...mixedPlan.toSave,
+    ];
+    const secondPlan = planSughroAwalPutraImport(mergedRoster, settings, 'admin');
+    expect(secondPlan.toSave).toEqual([]);
+    expect(secondPlan.createCount).toBe(0);
+    expect(secondPlan.updateCount).toBe(0);
+  });
+});
+
+describe('Sughro Awal Putri PDF biodata preset', () => {
+  it('contains 41 students with no NIS overlap with Sughro Awal Putra and cleaned typos', () => {
+    expect(SUGHRO_AWAL_PUTRI_BIODATA).toHaveLength(41);
+    const putraNis = new Set(SUGHRO_AWAL_PUTRA_BIODATA.map((s) => s.nis));
+    for (const entry of SUGHRO_AWAL_PUTRI_BIODATA) {
+      expect(putraNis.has(entry.nis)).toBe(false);
+    }
+
+    const futhia = SUGHRO_AWAL_PUTRI_BIODATA.find((s) => s.nama === 'Futhia Azzahra');
+    const alHisya = SUGHRO_AWAL_PUTRI_BIODATA.find((s) => s.nama === 'Al-Hisya Maula Zidni');
+    const eva = SUGHRO_AWAL_PUTRI_BIODATA.find((s) => s.nama === 'Eva Rohmatillah');
+    expect(futhia?.tanggalLahir).toBe('2013-09-19');
+    expect(alHisya?.tanggalLahir).toBe('2014-12-30');
+    expect(eva?.agama).toBe('Islam');
+  });
+
+  it('keeps duplicate-NIS students (Kayyisa & Alika) distinct, preserves grades, and is idempotent', () => {
+    const emptyPlan = planSughroAwalPutriImport([], settings, 'admin');
+    expect(emptyPlan.createCount).toBe(41);
+    expect(emptyPlan.updateCount).toBe(0);
+    const ids = new Set(emptyPlan.toSave.map((s) => s.id));
+    expect(ids.size).toBe(41);
+    expect(emptyPlan.toSave.every((s) => s.kelas === 'Sughro Awal Putri' && s.gender === 'P')).toBe(true);
+
+    const existingKayyisa = {
+      ...student,
+      id: 'existing-kayyisa',
+      nis: '786190408',
+      nama: 'Kayyisa Elma Mazea',
+      kelas: 'Sughro Awal Putri',
+      gender: 'P' as const,
+      grades: { 1: 95 },
+      catatan: 'Hafalan lancar',
+    };
+    const mixedPlan = planSughroAwalPutriImport([existingKayyisa], settings, 'admin');
+    expect(mixedPlan.createCount).toBe(40);
+    expect(mixedPlan.updateCount).toBe(1);
+    const updatedKayyisa = mixedPlan.toSave.find((s) => s.id === 'existing-kayyisa');
+    const createdAlika = mixedPlan.toSave.find((s) => s.nama === 'Alika Tusabila');
+    expect(updatedKayyisa).toMatchObject({
+      namaAyah: 'Yusuf Setiawan',
+      grades: { 1: 95 },
+      catatan: 'Hafalan lancar',
+    });
+    expect(createdAlika).toBeDefined();
+    expect(createdAlika?.id).not.toBe('existing-kayyisa');
+
+    const secondPlan = planSughroAwalPutriImport(mixedPlan.toSave, settings, 'admin');
+    expect(secondPlan.toSave).toEqual([]);
+    expect(secondPlan.createCount).toBe(0);
+    expect(secondPlan.updateCount).toBe(0);
+
+    const fixedNisRoster = mixedPlan.toSave.map((s) =>
+      s.nama === 'Alika Tusabila' ? { ...s, nis: '786190999' } : s,
+    );
+    expect(planSughroAwalPutriImport(fixedNisRoster, settings, 'admin').toSave).toEqual([]);
+  });
+});
+
+describe('grade decimal truncation (max 2 digits after decimal)', () => {
+  it('drops digits beyond 2 decimal places without rounding up', () => {
+    expect(truncateDecimals(85.12999)).toBe(85.12);
+    expect(truncateDecimals(85.5)).toBe(85.5);
+    expect(truncateDecimals(85)).toBe(85);
+    expect(truncateDecimals(0.29)).toBe(0.29);
+    expect(truncateGrade(99.999)).toBe(99.99);
+    expect(truncateGrade(120.555)).toBe(100);
+    expect(formatScore(85.6666666)).toBe('85.66');
+    expect(formatScore(85.5)).toBe('85.5');
+    expect(formatScore(85.0)).toBe('85');
+    expect(sanitizeScoreInput('85,1299')).toBe('85.12');
+    expect(sanitizeScoreInput('85.1.23')).toBe('85.12');
+    expect(sanitizeScoreInput('85.')).toBe('85.');
+  });
+
+  it('truncates grades in gradeSummary, validateStudent, and terbilang helpers', () => {
+    const decStudent = { ...student, grades: { 1: 85.678, 2: 90.129 } };
+    const summary = gradeSummary(decStudent, subjects);
+    expect(summary.total).toBe(175.79);
+    expect(summary.average).toBe(87.89);
+
+    const validated = validateStudent({
+      ...student,
+      grades: { 1: 85.678, 2: '90.129' },
+    });
+    expect(validated.grades).toEqual({ 1: 85.67, 2: 90.12 });
+
+    expect(terbilangIndo(85.129)).toBe('Delapan Puluh Lima Koma Satu Dua');
+    expect(terbilangArab(85.129)).toBe('خمسة و ثمانون فاصلة واحد اثنان');
+    expect(terbilangIndo(90)).toBe('Sembilan Puluh');
   });
 });

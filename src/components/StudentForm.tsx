@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowLeft, User, BookOpen, Clock, HelpCircle } from 'lucide-react';
 import { Student, Subject, ClassSubject } from '../types';
 import { compressBase64Image } from '../utils/imageCompressor';
+import { formatStudentName, formatStudentNameLive, sanitizeScoreInput, truncateGrade } from '../utils/academic';
 
 interface StudentFormProps {
   student?: Student; // undefined for Add, defined for Edit
@@ -28,7 +29,7 @@ export default function StudentForm({
   const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
   const [saveError, setSaveError] = useState('');
   // 1. Student Identity States
-  const [nama, setNama] = useState(student?.nama || '');
+  const [nama, setNama] = useState(formatStudentName(student?.nama || ''));
   const [nis, setNis] = useState(student?.nis || '');
   const [kelas, setKelas] = useState(student?.kelas || availableClasses[0] || '');
   const [semester, setSemester] = useState<'Ganjil' | 'Genap'>(student?.semester || currentSemester);
@@ -43,6 +44,13 @@ export default function StudentForm({
   const [alamat, setAlamat] = useState(student?.alamat || '');
   const [namaAyah, setNamaAyah] = useState(student?.namaAyah || '');
   const [namaIbu, setNamaIbu] = useState(student?.namaIbu || '');
+  const [agama, setAgama] = useState(student?.agama || 'Islam');
+  const [statusKeluarga, setStatusKeluarga] = useState(student?.statusKeluarga || 'Anak Kandung');
+  const [anakKe, setAnakKe] = useState(student?.anakKe || '');
+  const [sekolahAsal, setSekolahAsal] = useState(student?.sekolahAsal || '');
+  const [alamatSekolahAsal, setAlamatSekolahAsal] = useState(student?.alamatSekolahAsal || '');
+  const [pekerjaanAyah, setPekerjaanAyah] = useState(student?.pekerjaanAyah || '');
+  const [pekerjaanIbu, setPekerjaanIbu] = useState(student?.pekerjaanIbu || '');
   const [tanggalMasuk, setTanggalMasuk] = useState(student?.tanggalMasuk || '');
   const [foto, setFoto] = useState<string>(student?.foto || '');
   const [manualBgOverride, setManualBgOverride] = useState<'auto' | 'red' | 'blue'>('auto');
@@ -71,8 +79,19 @@ export default function StudentForm({
   const handleGradeChange = (subjectId: number, value: string) => {
     setGrades(previous => {
       const next = { ...previous };
-      if (value === '') delete next[subjectId];
-      else if (Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100) next[subjectId] = Number(value);
+      if (value === '') {
+        delete next[subjectId];
+        return next;
+      }
+      const sanitized = sanitizeScoreInput(value);
+      if (sanitized === '' || sanitized === '.') {
+        delete next[subjectId];
+        return next;
+      }
+      const num = Number(sanitized);
+      if (Number.isFinite(num) && num >= 0 && num <= 100) {
+        next[subjectId] = truncateGrade(num);
+      }
       return next;
     });
   };
@@ -90,7 +109,7 @@ export default function StudentForm({
     try {
     await onSave({
       id: student?.id, // keep id for edits
-      nama: nama.trim(),
+      nama: formatStudentName(nama),
       nis: nis.trim(),
       kelas,
       semester,
@@ -110,8 +129,15 @@ export default function StudentForm({
       tanggalLahir,
       gender,
       alamat,
-      namaAyah,
-      namaIbu,
+      namaAyah: namaAyah.trim(),
+      namaIbu: namaIbu.trim(),
+      agama: agama.trim(),
+      statusKeluarga: statusKeluarga.trim(),
+      anakKe: anakKe.trim(),
+      sekolahAsal: sekolahAsal.trim(),
+      alamatSekolahAsal: alamatSekolahAsal.trim(),
+      pekerjaanAyah: pekerjaanAyah.trim(),
+      pekerjaanIbu: pekerjaanIbu.trim(),
       tanggalMasuk,
       foto,
       namaArab
@@ -156,7 +182,9 @@ export default function StudentForm({
                 type="text"
                 required
                 value={nama}
-                onChange={(e) => setNama(e.target.value)}
+                onChange={(e) => setNama(formatStudentNameLive(e.target.value))}
+                onBlur={() => setNama((prev) => formatStudentName(prev))}
+                autoCapitalize="words"
                 placeholder="Masukkan nama lengkap santri..."
                 className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
               />
@@ -316,12 +344,91 @@ export default function StudentForm({
               </div>
 
               <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-500 uppercase block">Agama</label>
+                <input
+                  type="text"
+                  value={agama}
+                  onChange={(e) => setAgama(e.target.value)}
+                  placeholder="Islam"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-500 uppercase block">Status dalam Keluarga</label>
+                <select
+                  value={statusKeluarga}
+                  onChange={(e) => setStatusKeluarga(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-700 outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
+                >
+                  <option value="Anak Kandung">Anak Kandung</option>
+                  <option value="Anak Tiri">Anak Tiri</option>
+                  <option value="Anak Angkat">Anak Angkat</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-500 uppercase block">Anak Ke-</label>
+                <input
+                  type="text"
+                  value={anakKe}
+                  onChange={(e) => setAnakKe(e.target.value)}
+                  placeholder="Contoh: 1"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
                 <label className="text-xs font-bold text-gray-500 uppercase block">Tanggal Masuk Madrasah</label>
                 <input
                   type="date"
                   value={tanggalMasuk}
                   onChange={(e) => setTanggalMasuk(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-500 uppercase block">Pekerjaan Ayah</label>
+                <input
+                  type="text"
+                  value={pekerjaanAyah}
+                  onChange={(e) => setPekerjaanAyah(e.target.value)}
+                  placeholder="Contoh: Wiraswasta / Petani"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-500 uppercase block">Pekerjaan Ibu</label>
+                <input
+                  type="text"
+                  value={pekerjaanIbu}
+                  onChange={(e) => setPekerjaanIbu(e.target.value)}
+                  placeholder="Contoh: IRT / Guru"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-500 uppercase block">Madrasah / Sekolah Asal</label>
+                <input
+                  type="text"
+                  value={sekolahAsal}
+                  onChange={(e) => setSekolahAsal(e.target.value)}
+                  placeholder="Nama sekolah asal..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-500 uppercase block">Alamat Sekolah Asal</label>
+                <input
+                  type="text"
+                  value={alamatSekolahAsal}
+                  onChange={(e) => setAlamatSekolahAsal(e.target.value)}
+                  placeholder="Alamat sekolah asal..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
             </div>
@@ -499,6 +606,8 @@ export default function StudentForm({
                       type="number"
                       min="0"
                       max="100"
+                      step="0.01"
+                      inputMode="decimal"
                       value={grades[sub.id] ?? ''}
                       onChange={(e) => handleGradeChange(sub.id, e.target.value)}
                       placeholder="-"

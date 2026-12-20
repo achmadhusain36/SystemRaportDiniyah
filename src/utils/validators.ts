@@ -1,4 +1,5 @@
 import { Student, Subject, ClassSubject, ClassTeacher, SystemSettings, SystemLog, UserAccount } from '../types';
+import { formatStudentName, truncateGrade } from './academic';
 
 export function validateStudent(data: any): Student {
   if (!data || typeof data !== 'object') {
@@ -7,7 +8,7 @@ export function validateStudent(data: any): Student {
   return {
     id: String(data.id || ''),
     nis: String(data.nis || ''),
-    nama: String(data.nama || 'Tanpa Nama'),
+    nama: formatStudentName(String(data.nama || 'Tanpa Nama')),
     kelas: String(data.kelas || ''),
     semester: data.semester === 'Genap' ? 'Genap' : 'Ganjil',
     tahunAjaran: String(data.tahunAjaran || ''),
@@ -15,7 +16,7 @@ export function validateStudent(data: any): Student {
     izin: typeof data.izin === 'number' ? data.izin : 0,
     alpa: typeof data.alpa === 'number' ? data.alpa : 0,
     catatan: String(data.catatan || ''),
-    grades: Object.fromEntries(Object.entries(data.grades && typeof data.grades === 'object' && !Array.isArray(data.grades) ? data.grades : {}).filter(([key, value]) => /^\d+$/.test(key) && value !== '' && value !== null && (typeof value === 'number' || typeof value === 'string') && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100).map(([key, value]) => [key, Number(value)])),
+    grades: Object.fromEntries(Object.entries(data.grades && typeof data.grades === 'object' && !Array.isArray(data.grades) ? data.grades : {}).filter(([key, value]) => /^\d+$/.test(key) && value !== '' && value !== null && (typeof value === 'number' || typeof value === 'string') && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100).map(([key, value]) => [key, truncateGrade(Number(value))])),
     akhlaq: data.akhlaq || '',
     kerajinan: data.kerajinan || '',
     kedisiplinan: data.kedisiplinan || '',
@@ -28,6 +29,13 @@ export function validateStudent(data: any): Student {
     alamat: data.alamat ? String(data.alamat) : undefined,
     namaAyah: data.namaAyah ? String(data.namaAyah) : undefined,
     namaIbu: data.namaIbu ? String(data.namaIbu) : undefined,
+    agama: data.agama ? String(data.agama) : undefined,
+    statusKeluarga: data.statusKeluarga ? String(data.statusKeluarga) : undefined,
+    anakKe: data.anakKe !== undefined && data.anakKe !== null && String(data.anakKe).trim() !== '' ? String(data.anakKe).trim() : undefined,
+    sekolahAsal: data.sekolahAsal ? String(data.sekolahAsal) : undefined,
+    alamatSekolahAsal: data.alamatSekolahAsal ? String(data.alamatSekolahAsal) : undefined,
+    pekerjaanAyah: data.pekerjaanAyah ? String(data.pekerjaanAyah) : undefined,
+    pekerjaanIbu: data.pekerjaanIbu ? String(data.pekerjaanIbu) : undefined,
     tanggalMasuk: data.tanggalMasuk ? String(data.tanggalMasuk) : undefined,
     foto: data.foto ? String(data.foto) : undefined,
     namaArab: data.namaArab ? String(data.namaArab) : undefined,
