@@ -30,6 +30,7 @@ import {
   getManagedClasses,
   inTerm,
   needsRosterOverhaul,
+  planRisalatulMahidSwaps,
 } from './utils/academic';
 import { parseAcademicBackup } from './utils/backup';
 
@@ -283,6 +284,59 @@ function MainApp() {
           </div>
         </div>
       )}
+      {isAdmin && (() => {
+        const swapPlan = planRisalatulMahidSwaps(subjects, classSubjects);
+        if (!swapPlan.needsApply) return null;
+        const targetLabel =
+          swapPlan.swaps.length > 0
+            ? swapPlan.swaps.map((sw) => sw.kelas).join(' & ')
+            : 'Sughro Awal Putri & Sughro Tsani Putri';
+        return (
+          <div className="mb-6 p-4 rounded-2xl bg-teal-50 border border-teal-200 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-sm">
+            <div className="space-y-1">
+              <div className="text-sm font-extrabold text-teal-950">
+                Ralat Mapel Kelas {targetLabel}: Ganti Tarikh → Risalatul Mahid (رِسَالَةُ الْمَحِيْضِ)
+              </div>
+              <p className="text-xs text-teal-900">
+                Menambahkan mapel <strong>Risalatul Mahid (رِسَالَةُ الْمَحِيْضِ)</strong> dan menggantikan <strong>Tarikh</strong> khusus pada kelas <strong>{targetLabel}</strong> (mapel <strong>Fiqih</strong> tetap ada sehingga menjadi 2 mapel Fiqih). Kelas lain tidak berubah.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={applyingOverhaul}
+              onClick={async () => {
+                setApplyingOverhaul(true);
+                try {
+                  if (swapPlan.subjectToCreate) {
+                    await saveSubject(swapPlan.subjectToCreate);
+                  }
+                  for (const sw of swapPlan.swaps) {
+                    if (sw.removedTarikhId !== null) {
+                      await removeClassSubject(sw.kelas, sw.removedTarikhId);
+                    }
+                    if (sw.addRisalatul) {
+                      await addClassSubject(sw.kelas, swapPlan.targetSubject.id);
+                    }
+                  }
+                  await addLog(
+                    'UBAH_MAPEL_KELAS',
+                    `Mengganti mapel Tarikh menjadi Risalatul Mahid (رِسَالَةُ الْمَحِيْضِ) untuk kelas ${targetLabel}`,
+                    currentUser.fullname,
+                  );
+                  setOverhaulNotice(
+                    `Mapel ${targetLabel} berhasil diperbarui: Tarikh diganti Risalatul Mahid (رِسَالَةُ الْمَحِيْضِ).`,
+                  );
+                } finally {
+                  setApplyingOverhaul(false);
+                }
+              }}
+              className="shrink-0 px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {applyingOverhaul ? 'Menerapkan...' : 'Terapkan Mapel Risalatul Mahid'}
+            </button>
+          </div>
+        );
+      })()}
       {activeTab === 'kelas' && <ClassList onPrintClass={printClass} />}
       {activeTab === 'dashboard' && (
         <Dashboard
@@ -365,6 +419,9 @@ function MainApp() {
             setPrintStudentIds(ids);
             setActiveTab('raport-print');
           }}
+          onSaveSubject={saveSubject}
+          onAddClassSubject={addClassSubject}
+          onRemoveClassSubject={removeClassSubject}
           onDeleteClassStudents={async (kelas) => {
             if (currentUser.role !== 'admin')
               throw new Error(

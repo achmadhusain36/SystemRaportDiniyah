@@ -126,7 +126,7 @@ const COLOR_STYLE_PROPS = [
   'stroke',
 ] as const;
 
-function snapshotElementColors(source: HTMLElement, target: HTMLElement) {
+function snapshotElementColors(source: HTMLElement, target: HTMLElement, forceBlackText = false) {
   const srcNodes = [source, ...Array.from(source.querySelectorAll<HTMLElement>('*'))];
   const dstNodes = [target, ...Array.from(target.querySelectorAll<HTMLElement>('*'))];
   const count = Math.min(srcNodes.length, dstNodes.length);
@@ -141,6 +141,10 @@ function snapshotElementColors(source: HTMLElement, target: HTMLElement) {
       if (val && UNSUPPORTED_COLOR_RE.test(val)) {
         dstEl.style.setProperty(prop, cssColorToRgba(val), 'important');
       }
+    }
+
+    if (forceBlackText) {
+      dstEl.style.setProperty('color', '#000000', 'important');
     }
 
     const bgImg = computed.getPropertyValue('background-image');
@@ -214,7 +218,20 @@ export async function downloadElementsAsPdf(
 
   const pageWidthMm = pdf.internal.pageSize.getWidth();
   const pageHeightMm = pdf.internal.pageSize.getHeight();
-  const usePng = elements.length <= 6;
+  // Always use lossless PNG for crisp, artifact-free black text and 1px table borders
+  const captureScale = elements.length <= 15 ? 3 : 2.5;
+
+  // Fix Tailwind v4 preflight `img { display: block }` breaking html2canvas FontMetrics
+  // baseline measurement inside `document.body` (which shifts all text downward into borders).
+  const metricsFixStyle = document.createElement('style');
+  metricsFixStyle.setAttribute('data-pdf-font-metrics-fix', 'true');
+  metricsFixStyle.textContent = `
+    body > div[style*="visibility: hidden"] > img,
+    body > div[style*="visibility:hidden"] > img {
+      display: inline !important;
+    }
+  `;
+  document.head.appendChild(metricsFixStyle);
 
   // Create an offscreen staging container with exact A4 desktop width
   const staging = document.createElement('div');
@@ -236,6 +253,7 @@ export async function downloadElementsAsPdf(
       // Deep clone into exact A4 width staging host
       const clone = sourceEl.cloneNode(true) as HTMLElement;
       const isFullPage = sourceEl.getAttribute('data-pdf-fullpage') === 'true';
+      const isPressPage = sourceEl.getAttribute('data-pdf-press') === 'true';
 
       clone.style.boxSizing = 'border-box';
       clone.style.width = `${targetWidthPx}px`;
@@ -247,8 +265,13 @@ export async function downloadElementsAsPdf(
       clone.style.backgroundColor = '#ffffff';
       clone.style.overflow = 'visible';
 
+      if (isPressPage) {
+        clone.style.padding = '2.5mm';
+        clone.style.color = '#000000';
+      }
+
       if (isFullPage) {
-        clone.style.height = `${targetA4HeightPx}px`;
+        clone.style.height = 'auto';
         clone.style.minHeight = `${targetA4HeightPx}px`;
         clone.style.display = 'flex';
         clone.style.flexDirection = 'column';
@@ -262,18 +285,20 @@ export async function downloadElementsAsPdf(
       staging.appendChild(clone);
 
       // Snapshot exact browser-computed colors (resolving Tailwind v4 oklch) onto the clone
-      snapshotElementColors(sourceEl, clone);
+      snapshotElementColors(sourceEl, clone, isPressPage);
       await waitForAssets(clone);
 
       // Ensure flexbox & fonts settle before capture
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
       const captureHeight = Math.ceil(
-        isFullPage ? targetA4HeightPx : Math.max(clone.scrollHeight, clone.offsetHeight),
+        isFullPage
+          ? Math.max(targetA4HeightPx, clone.scrollHeight, clone.offsetHeight)
+          : Math.max(clone.scrollHeight, clone.offsetHeight),
       );
 
       const canvas = await html2canvas(clone, {
-        scale: 2,
+        scale: captureScale,
         useCORS: true,
         allowTaint: false,
         backgroundColor: '#ffffff',
@@ -288,6 +313,14 @@ export async function downloadElementsAsPdf(
         scrollY: 0,
         onclone: (clonedDoc) => {
           sanitizeClonedStylesheets(clonedDoc);
+          const clonedFix = clonedDoc.createElement('style');
+          clonedFix.textContent = `
+            body > div[style*="visibility: hidden"] > img,
+            body > div[style*="visibility:hidden"] > img {
+              display: inline !important;
+            }
+          `;
+          clonedDoc.head.appendChild(clonedFix);
           const appRoot = clonedDoc.getElementById('root');
           if (appRoot) {
             appRoot.style.display = 'none';
@@ -313,11 +346,7 @@ export async function downloadElementsAsPdf(
         },
       });
 
-      const imgFormat = usePng ? 'PNG' : 'JPEG';
-      const imgData = usePng
-        ? canvas.toDataURL('image/png')
-        : canvas.toDataURL('image/jpeg', 0.94);
-
+      const imgData = canvas.toDataURL('image/png');
       const imgRatio = canvas.width / canvas.height;
       let renderW = pageWidthMm;
       let renderH = renderW / imgRatio;
@@ -331,10 +360,15 @@ export async function downloadElementsAsPdf(
       const offsetY = 0;
 
       if (i > 0) pdf.addPage();
-      pdf.addImage(imgData, imgFormat, offsetX, offsetY, renderW, renderH, undefined, 'FAST');
+      pdf.addImage(imgData, 'PNG', offsetX, offsetY, renderW, renderH, undefined, 'FAST');
+
+      // Immediately release backing buffer memory for large class exports
+      canvas.width = 0;
+      canvas.height = 0;
     }
   } finally {
     staging.remove();
+    metricsFixStyle.remove();
   }
 
   const safeName = filename.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'raport.pdf';

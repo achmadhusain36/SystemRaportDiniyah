@@ -491,13 +491,49 @@ export function formatStudentNameLive(name: string): string {
     .replace(/(^|[\s\-./(])([a-z\u00C0-\u024F])/g, (_, sep: string, ch: string) => sep + ch.toUpperCase());
 }
 
+const LEADING_M_RE = /^m\.?\s+/i;
+
 /**
- * Formats a student name to clean Title Case with normalized spacing.
+ * Expands a leading abbreviated "M" / "M." to "Muhammad " (e.g. "M. Arya Hansa" -> "Muhammad Arya Hansa").
+ * Leaves full names like "Mohammad Santoso" or "Maulana Hasby" untouched.
+ */
+export function expandLeadingMuhammad(name?: string | null): string {
+  if (!name) return '';
+  const collapsed = name.trim().replace(/\s+/g, ' ');
+  if (LEADING_M_RE.test(collapsed)) {
+    return collapsed.replace(LEADING_M_RE, 'Muhammad ');
+  }
+  return collapsed;
+}
+
+/**
+ * Formats a student name to clean Title Case with normalized spacing,
+ * expanding leading "M" / "M." abbreviations to "Muhammad".
  */
 export function formatStudentName(name?: string | null): string {
   if (!name) return '';
-  const collapsed = name.trim().replace(/\s+/g, ' ');
-  return formatStudentNameLive(collapsed);
+  return formatStudentNameLive(expandLeadingMuhammad(name));
+}
+
+/**
+ * Finds active-term students whose names start with abbreviated "M" / "M." and returns
+ * updated copies with "Muhammad" spelled out without touching grades or biodata.
+ */
+export function planExpandMuhammadNames(
+  students: Student[],
+  term: Pick<SystemSettings, 'semester' | 'tahunAjaran'>,
+): Student[] {
+  const updates: Student[] = [];
+  for (const s of students) {
+    if (!inTerm(s, term)) continue;
+    const raw = (s.nama || '').trim();
+    if (!LEADING_M_RE.test(raw)) continue;
+    const expanded = formatStudentName(raw);
+    if (expanded && expanded !== s.nama) {
+      updates.push({ ...s, nama: expanded });
+    }
+  }
+  return updates;
 }
 
 export function normalizeStudentName(name?: string | null): string {
@@ -726,4 +762,159 @@ export function planBiodataFixes(
   return updates;
 }
 
+export const RISALATUL_MAHID_SUBJECT: Subject = {
+  id: 12,
+  nameId: 'Risalatul Mahid',
+  nameAr: 'رِسَالَةُ الْمَحِيْضِ',
+  kkm: 70,
+  category: 'A',
+};
 
+export interface ClassSubjectSwapPlan {
+  subjectToCreate: Subject | null;
+  targetSubject: Subject;
+  removedTarikhId: number | null;
+  nextClassSubjects: ClassSubject[];
+  needsApply: boolean;
+}
+
+export const RISALATUL_MAHID_CLASSES = [
+  'Sughro Awal Putri',
+  'Sughro Tsani Putri',
+] as const;
+
+export function planClassTarikhToRisalatulMahid(
+  targetClass: string,
+  subjects: Subject[],
+  classSubjects: ClassSubject[],
+): ClassSubjectSwapPlan {
+  const existingRisalatul = subjects.find(
+    (s) => s.nameId.trim().toLowerCase() === 'risalatul mahid',
+  );
+  const nextId =
+    existingRisalatul?.id ??
+    Math.max(11, ...subjects.map((s) => Number(s.id) || 0)) + 1;
+  const targetSubject: Subject = existingRisalatul || {
+    ...RISALATUL_MAHID_SUBJECT,
+    id: nextId,
+  };
+  const tarikhSubject = subjects.find(
+    (s) => s.nameId.trim().toLowerCase() === 'tarikh',
+  );
+  const tarikhId = tarikhSubject?.id ?? null;
+
+  const hasTarikhInClass =
+    tarikhId !== null &&
+    classSubjects.some(
+      (m) => m.kelas === targetClass && Number(m.subjectId) === Number(tarikhId),
+    );
+  const hasRisalatulInClass = classSubjects.some(
+    (m) =>
+      m.kelas === targetClass &&
+      Number(m.subjectId) === Number(targetSubject.id),
+  );
+
+  const filtered = classSubjects.filter(
+    (m) =>
+      !(
+        m.kelas === targetClass &&
+        tarikhId !== null &&
+        Number(m.subjectId) === Number(tarikhId)
+      ),
+  );
+  const nextClassSubjects = hasRisalatulInClass
+    ? filtered
+    : [...filtered, { kelas: targetClass, subjectId: targetSubject.id }];
+
+  return {
+    subjectToCreate: existingRisalatul ? null : targetSubject,
+    targetSubject,
+    removedTarikhId: hasTarikhInClass ? tarikhId : null,
+    nextClassSubjects,
+    needsApply: !existingRisalatul || hasTarikhInClass || !hasRisalatulInClass,
+  };
+}
+
+export function planSughroAwalPutriRisalatulMahid(
+  subjects: Subject[],
+  classSubjects: ClassSubject[],
+): ClassSubjectSwapPlan {
+  return planClassTarikhToRisalatulMahid('Sughro Awal Putri', subjects, classSubjects);
+}
+
+export interface MultiClassRisalatulMahidPlan {
+  subjectToCreate: Subject | null;
+  targetSubject: Subject;
+  swaps: {
+    kelas: string;
+    removedTarikhId: number | null;
+    addRisalatul: boolean;
+    needsApply: boolean;
+  }[];
+  nextClassSubjects: ClassSubject[];
+  needsApply: boolean;
+}
+
+export function planRisalatulMahidSwaps(
+  subjects: Subject[],
+  classSubjects: ClassSubject[],
+  targetClasses: readonly string[] = RISALATUL_MAHID_CLASSES,
+): MultiClassRisalatulMahidPlan {
+  const existingRisalatul = subjects.find(
+    (s) => s.nameId.trim().toLowerCase() === 'risalatul mahid',
+  );
+  const nextId =
+    existingRisalatul?.id ??
+    Math.max(11, ...subjects.map((s) => Number(s.id) || 0)) + 1;
+  const targetSubject: Subject = existingRisalatul || {
+    ...RISALATUL_MAHID_SUBJECT,
+    id: nextId,
+  };
+  const tarikhSubject = subjects.find(
+    (s) => s.nameId.trim().toLowerCase() === 'tarikh',
+  );
+  const tarikhId = tarikhSubject?.id ?? null;
+
+  const swaps: MultiClassRisalatulMahidPlan['swaps'] = [];
+  let workingMappings = [...classSubjects];
+
+  for (const kelas of targetClasses) {
+    const hasTarikh =
+      tarikhId !== null &&
+      workingMappings.some(
+        (m) => m.kelas === kelas && Number(m.subjectId) === Number(tarikhId),
+      );
+    const hasRisalatul = workingMappings.some(
+      (m) =>
+        m.kelas === kelas && Number(m.subjectId) === Number(targetSubject.id),
+    );
+    const classNeedsApply = hasTarikh || !hasRisalatul;
+    if (classNeedsApply) {
+      swaps.push({
+        kelas,
+        removedTarikhId: hasTarikh ? tarikhId : null,
+        addRisalatul: !hasRisalatul,
+        needsApply: true,
+      });
+      workingMappings = workingMappings.filter(
+        (m) =>
+          !(
+            m.kelas === kelas &&
+            tarikhId !== null &&
+            Number(m.subjectId) === Number(tarikhId)
+          ),
+      );
+      if (!hasRisalatul) {
+        workingMappings.push({ kelas, subjectId: targetSubject.id });
+      }
+    }
+  }
+
+  return {
+    subjectToCreate: existingRisalatul ? null : targetSubject,
+    targetSubject,
+    swaps,
+    nextClassSubjects: workingMappings,
+    needsApply: !existingRisalatul || swaps.length > 0,
+  };
+}

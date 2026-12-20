@@ -421,18 +421,96 @@ export function downloadStudentsExcel(
   XLSX.writeFile(workbook, filename || defaultName);
 }
 
+function normalizeHeaderKey(header: string): string {
+  return header
+    .replace(/\u00a0/g, ' ')
+    .replace(/[’‘`]/g, "'")
+    .trim()
+    .toLowerCase()
+    .replace(/\s*:\s*/g, ': ')
+    .replace(/\s+/g, ' ');
+}
+
+function compactSubjectKey(raw: string): string {
+  return normalizeHeaderKey(raw)
+    .replace(/^nilai\s*:\s*/i, '')
+    .replace(/^nilai\s+/i, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+const EXCEL_SUBJECT_ALIAS_GROUPS: string[][] = [
+  ['alquranbilghoib', 'quranbilghoib', 'bilghoib'],
+  ['alquranbinnadzor', 'alquranbinadzor', 'quranbinnadzor', 'quranbinadzor', 'binnadzor', 'binadzor'],
+  ['imla', 'metodeimla'],
+  ['tajwid', 'tajwidtertulis'],
+  ['tajwidbinnadzor', 'tajwidbinadzor', 'tajwidpraktek', 'tajwidpraktik'],
+  ['tartil', 'tartilulquran'],
+  ['tauhid', 'aqidah', 'akidah'],
+  ['hadist', 'hadits', 'hadis'],
+  ['fiqih', 'fikih'],
+  ['akhlak', 'akhlaq'],
+  ['tarikh', 'tarikhislam'],
+  ['risalatulmahid', 'risalatulmahidh'],
+];
+
 function findColumnEntry(
   row: Record<string, any>,
   keys: string[],
 ): { found: boolean; value: any } {
+  const normalizedKeys = keys.map(normalizeHeaderKey);
   const rowKeys = Object.keys(row);
   for (const k of rowKeys) {
-    const normalizedCol = k.trim().toLowerCase();
-    if (keys.some((key) => key.toLowerCase() === normalizedCol)) {
+    const normalizedCol = normalizeHeaderKey(k);
+    if (normalizedKeys.includes(normalizedCol)) {
       return { found: true, value: row[k] };
     }
   }
   return { found: false, value: undefined };
+}
+
+function findSubjectGradeEntry(
+  row: Record<string, any>,
+  subj: Subject,
+): { found: boolean; value: any } {
+  const direct = findColumnEntry(row, [
+    `Nilai: ${subj.nameId}`,
+    subj.nameId,
+    `Nilai ${subj.nameId}`,
+  ]);
+  if (direct.found) return direct;
+
+  const targetCompact = compactSubjectKey(subj.nameId);
+  const aliasGroup = EXCEL_SUBJECT_ALIAS_GROUPS.find((g) =>
+    g.includes(targetCompact),
+  );
+  const accepted = new Set(aliasGroup || [targetCompact]);
+
+  for (const k of Object.keys(row)) {
+    const norm = normalizeHeaderKey(k);
+    // Avoid mistaking identity/note columns (e.g. "Akhlaq" personality) for subject grades when both exist:
+    // accept "Nilai: ..." directly, or bare column names only if not a personality header.
+    const isPrefixed = norm.startsWith('nilai:') || norm.startsWith('nilai ');
+    if (!isPrefixed && ['akhlaq', 'akhlak'].includes(norm)) continue;
+    if (accepted.has(compactSubjectKey(k))) {
+      return { found: true, value: row[k] };
+    }
+  }
+  return { found: false, value: undefined };
+}
+
+function parseExcelScore(raw: any): number | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  const cleaned = String(raw)
+    .replace(/\u00a0/g, '')
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(',', '.');
+  if (!cleaned) return null;
+  const parsed = parseFloat(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function normalizeExcelDate(raw: any): string {
@@ -665,14 +743,10 @@ export function parseStudentsExcel(
       // Subject grades
       const parsedGrades: Record<number, number> = {};
       for (const subj of options.subjects) {
-        const gradeCol = findColumnEntry(row, [
-          `Nilai: ${subj.nameId}`,
-          subj.nameId,
-          `Nilai ${subj.nameId}`,
-        ]);
+        const gradeCol = findSubjectGradeEntry(row, subj);
         if (gradeCol.found && gradeCol.value !== undefined && gradeCol.value !== '') {
-          const parsedScore = parseFloat(String(gradeCol.value).replace(',', '.'));
-          if (!Number.isNaN(parsedScore)) {
+          const parsedScore = parseExcelScore(gradeCol.value);
+          if (parsedScore !== null) {
             parsedGrades[subj.id] = truncateGrade(parsedScore);
           }
         }

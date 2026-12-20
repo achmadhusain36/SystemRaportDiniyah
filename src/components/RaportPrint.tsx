@@ -170,17 +170,27 @@ export default function RaportPrint({
         @media print {
           @page {
             size: A4 portrait;
-            margin: 8mm 10mm 8mm 10mm !important;
+            margin: 2.5mm 2.5mm 2.5mm 2.5mm !important;
           }
-          body {
+          html, body {
             background-color: #ffffff !important;
             color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+          }
+          .raport-student-block,
+          .raport-student-block * {
+            color: #000000 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
           .page-break-cover {
             page-break-after: always;
             break-after: page;
-            min-height: 275mm !important;
-            height: 275mm !important;
+            width: 100% !important;
+            min-height: 291mm !important;
+            height: 291mm !important;
             box-sizing: border-box !important;
             display: flex !important;
             flex-direction: column !important;
@@ -192,8 +202,9 @@ export default function RaportPrint({
           .page-break-biodata {
             page-break-after: always;
             break-after: page;
-            min-height: 275mm !important;
-            height: 275mm !important;
+            width: 100% !important;
+            min-height: 291mm !important;
+            height: 291mm !important;
             box-sizing: border-box !important;
             display: flex !important;
             flex-direction: column !important;
@@ -205,6 +216,7 @@ export default function RaportPrint({
           .page-break-grade {
             page-break-after: always;
             break-after: page;
+            width: 100% !important;
             min-height: auto !important;
             height: auto !important;
             box-sizing: border-box !important;
@@ -372,15 +384,15 @@ export default function RaportPrint({
       )}
 
       {/* Main A4 Wrapper */}
-      <div ref={printContainerRef} className="max-w-[800px] mx-auto space-y-12 py-8 px-4 sm:px-0 print:py-0 print:px-0 print:space-y-0">
+      <div ref={printContainerRef} className="max-w-[800px] mx-auto space-y-12 py-8 px-4 sm:px-0 print:max-w-none print:w-full print:m-0 print:py-0 print:px-0 print:space-y-0">
         {selectedStudents.map((st) => {
           const waliKelas = getWaliKelas(st.kelas);
 
           // Build grade details
           const classSubjectIds = classSubjects
             .filter(cs => cs.kelas === st.kelas)
-            .map(cs => cs.subjectId);
-          const classActiveSubjects = subjects.filter(sub => classSubjectIds.includes(sub.id));
+            .map(cs => Number(cs.subjectId));
+          const classActiveSubjects = subjects.filter(sub => classSubjectIds.includes(Number(sub.id)));
 
           const subjectsCatA = classActiveSubjects.filter(sub => (sub.category || 'A') === 'A');
           const subjectsCatB = classActiveSubjects.filter(sub => sub.category === 'B');
@@ -415,19 +427,20 @@ export default function RaportPrint({
           const isCompact = totalSubjectCount > 7;
           const isUltraCompact = totalSubjectCount > 10;
           const cellCls = isUltraCompact 
-            ? "p-1 print:py-[1px] print:px-0.5" 
+            ? "py-[3px] px-1 leading-snug align-middle print:py-[3px] print:px-1" 
             : isCompact 
-              ? "p-1 print:py-0.5 print:px-1" 
-              : "p-1 print:py-0.5 print:px-1";
+              ? "py-[4.5px] px-1.5 leading-snug align-middle print:py-1 print:px-1.5" 
+              : "py-1.5 px-2 leading-normal align-middle print:py-1.5 print:px-1.5";
           const footerCellCls = isUltraCompact 
-            ? "p-1.5 print:py-[1px] print:px-0.5" 
+            ? "py-[3px] px-1 leading-snug align-middle print:py-[3px] print:px-1" 
             : isCompact 
-              ? "p-1.5 print:py-0.5 print:px-1" 
-              : "p-1.5 print:py-0.5 print:px-1";
+              ? "py-[4.5px] px-1.5 leading-snug align-middle print:py-1 print:px-1.5" 
+              : "py-1.5 px-2 leading-normal align-middle print:py-1.5 print:px-1.5";
 
-          const sigHeightCls = isUltraCompact ? "h-32 print:h-32" : isCompact ? "h-36 print:h-36" : "h-44 print:h-44";
-          const sigSpacerCls = isUltraCompact ? "h-16 print:h-16" : isCompact ? "h-20 print:h-20" : "h-28 print:h-28";
-          const sigImgHeightCls = isUltraCompact ? "h-10 print:h-10" : isCompact ? "h-12 print:h-12" : "h-14 print:h-14";
+          const sigHeightCls = isUltraCompact ? "h-[80px] print:h-[80px]" : isCompact ? "h-24 print:h-24" : "h-28 print:h-28";
+          const sigSpacerCls = isUltraCompact ? "h-9 print:h-9" : isCompact ? "h-12 print:h-12" : "h-14 print:h-14";
+          const sigImgHeightCls = isUltraCompact ? "h-9 print:h-9" : isCompact ? "h-11 print:h-11" : "h-13 print:h-13";
+          const pengasuhSigSpacerCls = isUltraCompact ? "h-14 print:h-14" : isCompact ? "h-16 print:h-16" : "h-[72px] print:h-[72px]";
 
           // Retrieve centralized tie-aware class ranking using active class subjects
           const rankGroupKey = `${st.kelas}__${st.semester}__${st.tahunAjaran}`;
@@ -450,48 +463,61 @@ export default function RaportPrint({
                 <div 
                   data-pdf-page="true"
                   data-pdf-fullpage="true"
-                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-12 font-sans text-black flex flex-col justify-between relative print:shadow-none print:border-none print:p-0 print:rounded-none page-break-cover"
+                  data-pdf-press="true"
+                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-6 font-sans text-black flex flex-col justify-between relative print:shadow-none print:border-none print:p-0 print:rounded-none page-break-cover"
                   style={{ minHeight: '297mm' }}
                 >
-                  <div className="flex flex-col flex-1 items-center justify-between py-6 text-center relative z-10">
+                  <div className="flex flex-col flex-1 items-center justify-between py-12 px-6 text-center relative z-10 text-black">
                     
                     {/* Top Section: Header Title */}
-                    <div className="text-center font-sans">
-                      <p className="text-lg font-bold tracking-widest mb-1.5 text-slate-800">BUKU</p>
-                      <p className="text-xl font-extrabold tracking-wide mb-1.5 text-slate-900 leading-snug">LAPORAN HASIL BELAJAR SANTRI</p>
-                      <p className="text-xl font-extrabold tracking-wide text-slate-900">MADRASAH DINIYAH</p>
+                    <div className="text-center font-sans text-black space-y-1.5">
+                      <p className="text-3xl font-bold tracking-widest text-black">BUKU</p>
+                      <p className="text-4xl font-extrabold tracking-wide text-black leading-snug">LAPORAN HASIL BELAJAR SANTRI</p>
+                      <p className="text-4xl font-extrabold tracking-wide text-black">MADRASAH DINIYAH</p>
                     </div>
 
                     {/* Middle Section: Logo */}
                     <div className="my-6 flex justify-center">
-                      <img src={settings.logoSekolah || defaultLogo} alt="Logo" className="h-44 w-44 object-contain" />
+                      <img src={settings.logoSekolah || defaultLogo} alt="Logo" className="h-72 w-72 object-contain" />
                     </div>
 
                     {/* Middle Section: Institution Info */}
-                    <div className="text-center font-sans space-y-1.5 text-xs font-bold text-slate-900 leading-relaxed">
-                      <p className="text-sm font-extrabold">PPTQ AL-HUSNA BUKIT RAJA WALI</p>
-                      <p className="text-xs">MADRASAH DINIYAH</p>
-                      <p className="text-xs">NSPP - 510018100040</p>
-                      <p className="text-[11px] font-semibold text-slate-700 max-w-lg mx-auto leading-relaxed">
+                    <div className="text-center font-sans space-y-2.5 text-black leading-relaxed">
+                      <p className="text-2xl font-extrabold text-black tracking-wide">PPTQ AL-HUSNA BUKIT RAJA WALI</p>
+                      <p className="text-xl font-bold text-black">MADRASAH DINIYAH</p>
+                      <p className="text-lg font-bold text-black">NSPP - 510018100040</p>
+                      <p className="text-base font-semibold text-black max-w-3xl mx-auto leading-relaxed">
                         Jl. Lkr. Utara RT.05 RW.02, Podomoro, Pringsewu, Pringsewu, Lampung, 35373
                       </p>
-                      <p className="text-[11px] font-semibold text-slate-700">
+                      <p className="text-base font-semibold text-black">
                         Telp. 081586873919, Alhusnabukitrajawali@gmail.com, pptqalhusna.sch.id
                       </p>
                     </div>
 
                     {/* Student Identity Section */}
-                    <div className="w-full space-y-2 mt-6">
+                    <div className="w-full space-y-4 mt-6">
                       <div className="text-center font-sans">
-                        <p className="text-xs font-bold tracking-widest text-slate-500 uppercase">NAMA SANTRI</p>
+                        <p className="text-xl font-extrabold tracking-widest text-black uppercase">NAMA SANTRI</p>
                       </div>
 
                       {/* Name Card Box */}
-                      <div className="w-full max-w-md mx-auto border-[1.5px] border-slate-900 rounded-3xl py-3 px-6 flex flex-col items-center justify-center font-sans bg-white shadow-sm">
-                        <div className="w-full border-t border-slate-300 my-1.5" />
-                        <h4 className="text-xl font-black text-slate-900 tracking-wide py-1">{st.nama}</h4>
-                        <div className="w-full border-t border-slate-300 my-1.5" />
-                        <p className="text-xs font-bold text-slate-800 py-1 font-mono">Nomor Induk: {st.nis}</p>
+                      <div className="w-full max-w-[92%] mx-auto border-[2.5px] border-black rounded-3xl py-6 px-8 flex flex-col items-center justify-center font-sans bg-white overflow-hidden">
+                        <div className="w-full border-t-[1.5px] border-black my-2.5" />
+                        <h4
+                          className={`${
+                            st.nama.length > 30
+                              ? 'text-2xl'
+                              : st.nama.length > 22
+                                ? 'text-3xl'
+                                : 'text-4xl'
+                          } font-black text-black tracking-wide leading-tight text-center break-words w-full py-2`}
+                        >
+                          {st.nama}
+                        </h4>
+                        <div className="w-full border-t-[1.5px] border-black my-2.5" />
+                        <p className="text-xl font-bold text-black py-1 font-mono tracking-wide break-words text-center w-full">
+                          Nomor Induk: {st.nis}
+                        </p>
                       </div>
                     </div>
 
@@ -504,201 +530,202 @@ export default function RaportPrint({
                 <div 
                   data-pdf-page="true"
                   data-pdf-fullpage="true"
-                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-12 font-sans text-black flex flex-col justify-between relative print:shadow-none print:border-none print:p-0 print:rounded-none page-break-biodata"
+                  data-pdf-press="true"
+                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-4 font-sans text-black flex flex-col justify-between relative print:shadow-none print:border-none print:p-0 print:rounded-none page-break-biodata"
                   style={{ minHeight: '297mm' }}
                 >
-                  <div className="flex flex-col flex-1 justify-between py-4 relative z-10">
+                  <div className="flex flex-col flex-1 justify-between py-3 px-4 pb-5 relative z-10 text-black">
                     
                     {/* Header */}
-                    <div className="text-center mb-8">
-                      <h2 className="text-lg font-extrabold tracking-wide uppercase text-slate-900">KETERANGAN TENTANG DIRI SANTRI</h2>
+                    <div className="text-center mb-4">
+                      <h2 className="text-[21px] font-extrabold tracking-wide uppercase text-black">KETERANGAN TENTANG DIRI SANTRI</h2>
                     </div>
 
                     {/* Table of Biodata */}
-                    <div className="w-full text-[13px] font-sans px-4 leading-relaxed flex-grow">
-                      <table className="w-full border-collapse">
+                    <div className="w-full text-[14px] print:text-[14px] font-sans leading-[1.35] flex-grow text-black">
+                      <table className="w-full border-collapse text-black">
                         <tbody>
                           {/* 1 */}
                           <tr>
-                            <td className="py-1.5 w-6 align-top font-semibold">1.</td>
-                            <td className="py-1.5 w-56 align-top">Nama Santri (Lengkap)</td>
-                            <td className="py-1.5 w-3 align-top">:</td>
-                            <td className="py-1.5 align-top font-bold text-slate-900 uppercase">{st.nama}</td>
+                            <td className="py-1 w-8 align-top font-bold text-black">1.</td>
+                            <td className="py-1 w-64 align-top font-semibold text-black">Nama Santri (Lengkap)</td>
+                            <td className="py-1 w-4 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top font-extrabold text-black uppercase">{st.nama}</td>
                           </tr>
                           {/* 2 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">2.</td>
-                            <td className="py-1.5 align-top">Nomor Induk Santri</td>
-                            <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top font-semibold text-slate-800">{st.nis}</td>
+                            <td className="py-1 align-top font-bold text-black">2.</td>
+                            <td className="py-1 align-top font-semibold text-black">Nomor Induk Santri</td>
+                            <td className="py-1 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top font-bold text-black">{st.nis}</td>
                           </tr>
                           {/* 3 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">3.</td>
-                            <td className="py-1.5 align-top">Jenis Kelamin</td>
-                            <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">{st.gender === 'L' ? 'Laki-laki' : st.gender === 'P' ? 'Perempuan' : '-'}</td>
+                            <td className="py-1 align-top font-bold text-black">3.</td>
+                            <td className="py-1 align-top font-semibold text-black">Jenis Kelamin</td>
+                            <td className="py-1 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top text-black">{st.gender === 'L' ? 'Laki-laki' : st.gender === 'P' ? 'Perempuan' : '-'}</td>
                           </tr>
                           {/* 4 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">4.</td>
-                            <td className="py-1.5 align-top">Tempat & Tanggal Lahir</td>
-                            <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">
+                            <td className="py-1 align-top font-bold text-black">4.</td>
+                            <td className="py-1 align-top font-semibold text-black">Tempat & Tanggal Lahir</td>
+                            <td className="py-1 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top text-black">
                               {st.tempatLahir ? `${st.tempatLahir}, ` : ''}{formatIndoDate(st.tanggalLahir)}
                             </td>
                           </tr>
                           {/* 5 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">5.</td>
-                            <td className="py-1.5 align-top">Agama</td>
-                            <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">{st.agama || 'Islam'}</td>
+                            <td className="py-1 align-top font-bold text-black">5.</td>
+                            <td className="py-1 align-top font-semibold text-black">Agama</td>
+                            <td className="py-1 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top text-black">{st.agama || 'Islam'}</td>
                           </tr>
                           {/* 6 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">6.</td>
-                            <td className="py-1.5 align-top">Status dalam Keluarga</td>
-                            <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">{st.statusKeluarga || 'Anak Kandung'}</td>
+                            <td className="py-1 align-top font-bold text-black">6.</td>
+                            <td className="py-1 align-top font-semibold text-black">Status dalam Keluarga</td>
+                            <td className="py-1 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top text-black">{st.statusKeluarga || 'Anak Kandung'}</td>
                           </tr>
                           {/* 7 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">7.</td>
-                            <td className="py-1.5 align-top">Anak Ke-</td>
-                            <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">{st.anakKe || '-'}</td>
+                            <td className="py-1 align-top font-bold text-black">7.</td>
+                            <td className="py-1 align-top font-semibold text-black">Anak Ke-</td>
+                            <td className="py-1 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top text-black">{st.anakKe || '-'}</td>
                           </tr>
                           {/* 8 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">8.</td>
-                            <td className="py-1.5 align-top">Alamat Santri</td>
-                            <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">{st.alamat || '-'}</td>
+                            <td className="py-1 align-top font-bold text-black">8.</td>
+                            <td className="py-1 align-top font-semibold text-black">Alamat Santri</td>
+                            <td className="py-1 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top text-black">{st.alamat || '-'}</td>
                           </tr>
                           
                           {/* 9 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">9.</td>
-                            <td className="py-1.5 align-top" colSpan={3}>Diterima</td>
+                            <td className="py-1 align-top font-bold text-black">9.</td>
+                            <td className="py-1 align-top font-semibold text-black" colSpan={3}>Diterima</td>
                           </tr>
                           <tr>
-                            <td className="py-1 align-top"></td>
-                            <td className="py-1 pl-6 align-top">a. Di Kelas</td>
-                            <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">{st.kelas || '-'}</td>
+                            <td className="py-0.5 align-top"></td>
+                            <td className="py-0.5 pl-6 align-top text-black">a. Di Kelas</td>
+                            <td className="py-0.5 align-top font-bold text-black">:</td>
+                            <td className="py-0.5 align-top text-black">{st.kelas || '-'}</td>
                           </tr>
                           <tr>
-                            <td className="py-1 align-top"></td>
-                            <td className="py-1 pl-6 align-top">b. Pada Tanggal</td>
-                            <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">{formatIndoDate(st.tanggalMasuk)}</td>
+                            <td className="py-0.5 align-top"></td>
+                            <td className="py-0.5 pl-6 align-top text-black">b. Pada Tanggal</td>
+                            <td className="py-0.5 align-top font-bold text-black">:</td>
+                            <td className="py-0.5 align-top text-black">{formatIndoDate(st.tanggalMasuk)}</td>
                           </tr>
 
                           {/* 10 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">10.</td>
-                            <td className="py-1.5 align-top" colSpan={3}>Madrasah/Sekolah Asal</td>
+                            <td className="py-1 align-top font-bold text-black">10.</td>
+                            <td className="py-1 align-top font-semibold text-black" colSpan={3}>Madrasah/Sekolah Asal</td>
                           </tr>
                           <tr>
-                            <td className="py-1 align-top"></td>
-                            <td className="py-1 pl-6 align-top">a. Nama Madrasah/Sekolah</td>
-                            <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">{st.sekolahAsal || '-'}</td>
+                            <td className="py-0.5 align-top"></td>
+                            <td className="py-0.5 pl-6 align-top text-black">a. Nama Madrasah/Sekolah</td>
+                            <td className="py-0.5 align-top font-bold text-black">:</td>
+                            <td className="py-0.5 align-top text-black">{st.sekolahAsal || '-'}</td>
                           </tr>
                           <tr>
-                            <td className="py-1 align-top"></td>
-                            <td className="py-1 pl-6 align-top">b. Alamat</td>
-                            <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">{st.alamatSekolahAsal || '-'}</td>
+                            <td className="py-0.5 align-top"></td>
+                            <td className="py-0.5 pl-6 align-top text-black">b. Alamat</td>
+                            <td className="py-0.5 align-top font-bold text-black">:</td>
+                            <td className="py-0.5 align-top text-black">{st.alamatSekolahAsal || '-'}</td>
                           </tr>
 
                           {/* 11 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">11.</td>
-                            <td className="py-1.5 align-top" colSpan={3}>Nama Orang Tua</td>
+                            <td className="py-1 align-top font-bold text-black">11.</td>
+                            <td className="py-1 align-top font-semibold text-black" colSpan={3}>Nama Orang Tua</td>
                           </tr>
                           <tr>
-                            <td className="py-1 align-top"></td>
-                            <td className="py-1 pl-6 align-top">a. Ayah</td>
-                            <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800 font-semibold">{st.namaAyah || '-'}</td>
+                            <td className="py-0.5 align-top"></td>
+                            <td className="py-0.5 pl-6 align-top text-black">a. Ayah</td>
+                            <td className="py-0.5 align-top font-bold text-black">:</td>
+                            <td className="py-0.5 align-top text-black font-bold">{st.namaAyah || '-'}</td>
                           </tr>
                           <tr>
-                            <td className="py-1 align-top"></td>
-                            <td className="py-1 pl-6 align-top">b. Ibu</td>
-                            <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800 font-semibold">{st.namaIbu || '-'}</td>
+                            <td className="py-0.5 align-top"></td>
+                            <td className="py-0.5 pl-6 align-top text-black">b. Ibu</td>
+                            <td className="py-0.5 align-top font-bold text-black">:</td>
+                            <td className="py-0.5 align-top text-black font-bold">{st.namaIbu || '-'}</td>
                           </tr>
 
                           {/* Alamat Orang Tua */}
                           <tr>
-                            <td className="py-1.5 align-top"></td>
-                            <td className="py-1.5 pl-6 align-top">Alamat Orang Tua</td>
-                            <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">{st.alamat || '-'}</td>
+                            <td className="py-1 align-top"></td>
+                            <td className="py-1 pl-6 align-top text-black">Alamat Orang Tua</td>
+                            <td className="py-1 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top text-black">{st.alamat || '-'}</td>
                           </tr>
 
                           {/* 12 */}
                           <tr>
-                            <td className="py-1.5 align-top font-semibold">12.</td>
-                            <td className="py-1.5 align-top" colSpan={3}>Pekerjaan Orang Tua</td>
+                            <td className="py-1 align-top font-bold text-black">12.</td>
+                            <td className="py-1 align-top font-semibold text-black" colSpan={3}>Pekerjaan Orang Tua</td>
                           </tr>
                           <tr>
-                            <td className="py-1 align-top"></td>
-                            <td className="py-1 pl-6 align-top">a. Ayah</td>
-                            <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">{st.pekerjaanAyah || '-'}</td>
+                            <td className="py-0.5 align-top"></td>
+                            <td className="py-0.5 pl-6 align-top text-black">a. Ayah</td>
+                            <td className="py-0.5 align-top font-bold text-black">:</td>
+                            <td className="py-0.5 align-top text-black">{st.pekerjaanAyah || '-'}</td>
                           </tr>
                           <tr>
-                            <td className="py-1 align-top"></td>
-                            <td className="py-1 pl-6 align-top">b. Ibu</td>
-                            <td className="py-1 align-top">:</td>
-                            <td className="py-1 align-top text-slate-800">{st.pekerjaanIbu || '-'}</td>
+                            <td className="py-0.5 align-top"></td>
+                            <td className="py-0.5 pl-6 align-top text-black">b. Ibu</td>
+                            <td className="py-0.5 align-top font-bold text-black">:</td>
+                            <td className="py-0.5 align-top text-black">{st.pekerjaanIbu || '-'}</td>
                           </tr>
 
                           {/* No. Handphone */}
                           <tr>
-                            <td className="py-1.5 align-top"></td>
-                            <td className="py-1.5 pl-6 align-top">No. Handphone</td>
-                            <td className="py-1.5 align-top">:</td>
-                            <td className="py-1.5 align-top text-slate-800">{st.noHpOrangTua || '-'}</td>
+                            <td className="py-1 align-top"></td>
+                            <td className="py-1 pl-6 align-top text-black">No. Handphone</td>
+                            <td className="py-1 align-top font-bold text-black">:</td>
+                            <td className="py-1 align-top text-black">{st.noHpOrangTua || '-'}</td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
 
                     {/* Bottom Area: Pas Foto and Signatures */}
-                    <div className="flex flex-nowrap justify-between items-end gap-4 mt-10 px-4 print-avoid-break">
+                    <div className="flex flex-nowrap justify-between items-end gap-4 mt-5 pt-2 pb-2 px-2 print-avoid-break text-black">
                       {/* Bottom Left: Pas Foto Box */}
-                      <div className="w-24 h-32 shrink-0 border border-slate-400 bg-slate-50 flex items-center justify-center text-[10px] text-slate-400 relative">
+                      <div className="w-28 h-32 shrink-0 border-2 border-black bg-white flex items-center justify-center text-xs text-black relative">
                         {st.foto ? (
                           <img src={st.foto} alt="Foto Santri" className="w-full h-full object-cover" />
                         ) : (
-                          <span className="text-center font-sans font-semibold">PAS FOTO<br />3 x 4</span>
+                          <span className="text-center font-sans font-bold text-black">PAS FOTO<br />3 x 4</span>
                         )}
                       </div>
 
                       {/* Bottom Right: Signatures */}
-                      <div className="flex flex-nowrap gap-5 text-[11px] font-sans">
-                        <div className="flex flex-col justify-between h-28 items-center text-center w-48">
-                          <p className="font-semibold text-center whitespace-nowrap">Kepala Madin</p>
+                      <div className="flex flex-nowrap gap-5 text-[13px] font-sans text-black">
+                        <div className="flex flex-col justify-between h-28 items-center text-center w-52">
+                          <p className="font-bold text-center whitespace-nowrap text-black">Kepala Madin</p>
                           <div className="h-12 flex items-center justify-center">
                             {settings.ttdKepala && (
-                              <img src={settings.ttdKepala} alt="TTD Kepala" className="h-10 object-contain" />
+                              <img src={settings.ttdKepala} alt="TTD Kepala" className="h-11 object-contain" />
                             )}
                           </div>
-                          <p className="font-bold underline uppercase text-center text-[10px] leading-tight tracking-tight">{settings.namaKepala}</p>
+                          <p className="font-extrabold underline uppercase text-center text-[12px] leading-snug tracking-tight text-black pb-0.5">{settings.namaKepala}</p>
                         </div>
                         
-                        <div className="flex flex-col justify-between h-28 items-center text-center w-52">
-                          <p className="font-semibold text-center whitespace-nowrap">Pengasuh PPTQ Al-Husna BR</p>
+                        <div className="flex flex-col justify-between h-28 items-center text-center w-64">
+                          <p className="font-bold text-center whitespace-nowrap text-black">Pengasuh PPTQ Al-Husna BR</p>
                           <div className="h-12 flex items-center justify-center">
                             {settings.ttdPengasuh && (
-                              <img src={settings.ttdPengasuh} alt="TTD Pengasuh" className="h-10 object-contain" />
+                              <img src={settings.ttdPengasuh} alt="TTD Pengasuh" className="h-11 object-contain" />
                             )}
                           </div>
-                          <p className="font-bold underline uppercase text-center text-[10px] leading-tight tracking-tight">{settings.namaPengasuh}</p>
+                          <p className="font-extrabold underline uppercase text-center text-[12px] leading-snug tracking-tight text-black pb-0.5">{settings.namaPengasuh}</p>
                         </div>
                       </div>
                     </div>
@@ -711,119 +738,126 @@ export default function RaportPrint({
               {(printMode === 'all' || printMode === 'grades') && (
                 <div 
                   data-pdf-page="true"
-                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-10 font-serif text-black leading-normal print:shadow-none print:border-none print:p-0 print:rounded-none page-break-grade"
-                  style={{ minHeight: '297mm' }} // Standard A4 height approximation
+                  data-pdf-press="true"
+                  className="bg-white rounded-xl shadow-xl border border-slate-200 p-3 font-serif text-black leading-tight print:shadow-none print:border-none print:p-0 print:rounded-none page-break-grade"
+                  style={{ minHeight: '297mm' }}
                 >
                   
                   {/* KOP SURAT HEADER */}
-                  <div className="text-center space-y-2">
+                  <div className="text-center text-black">
                     {settings.kopSurat ? (
-                      <div className={`w-full ${isUltraCompact ? 'mb-1 print:mb-0.5' : 'mb-3'}`}>
-                        <img src={settings.kopSurat} alt="Kop Surat" className="w-full h-auto object-contain" />
+                      <div className={`w-full ${isUltraCompact ? 'mb-0.5 print:mb-0.5' : 'mb-1.5'}`}>
+                        <img
+                          src={settings.kopSurat}
+                          alt="Kop Surat"
+                          className={`w-auto max-w-full mx-auto object-contain ${isUltraCompact ? 'max-h-[29mm]' : 'max-h-[36mm]'}`}
+                        />
                       </div>
                     ) : (
-                      <div className="flex items-center justify-center gap-6 pb-2">
-                        <img src={settings.logoSekolah || defaultLogo} alt="Logo" className="h-16 w-16 object-contain" />
-                        <div className="text-center">
-                          <h2 className="text-xs font-extrabold tracking-wider uppercase text-slate-500">Yayasan Pondok Pesantren Tahfidzul Qur'an</h2>
-                          <h1 className="text-xl font-extrabold text-emerald-900 tracking-tight uppercase leading-tight">Madrasah Diniyah Al-Husna</h1>
-                          <h3 className="text-xs font-bold tracking-widest text-amber-700 uppercase">PPTQ Al-Husna Bukit Raja Wali</h3>
-                          <p className="text-[10px] text-gray-400 font-sans mt-0.5">Alamat: Komplek Pesantren Al-Husna, Bukit Raja Wali, Lampung, Indonesia</p>
+                      <div className="flex items-center justify-center gap-6 pb-1.5 text-black">
+                        <img src={settings.logoSekolah || defaultLogo} alt="Logo" className="h-20 w-20 object-contain" />
+                        <div className="text-center text-black">
+                          <h2 className="text-sm font-extrabold tracking-wider uppercase text-black">Yayasan Pondok Pesantren Tahfidzul Qur'an</h2>
+                          <h1 className="text-2xl font-extrabold text-black tracking-tight uppercase leading-tight">Madrasah Diniyah Al-Husna</h1>
+                          <h3 className="text-sm font-bold tracking-widest text-black uppercase">PPTQ Al-Husna Bukit Raja Wali</h3>
+                          <p className="text-xs text-black font-sans font-semibold mt-0.5">Alamat: Komplek Pesantren Al-Husna, Bukit Raja Wali, Lampung, Indonesia</p>
                         </div>
                       </div>
                     )}
                     
-                    {/* Crisp Double Line Divider (works identically in Web, Print, and PDF) */}
-                    <div className={`border-t-2 border-b border-black h-[5px] w-full ${isUltraCompact ? 'my-1 print:my-0.5' : 'my-2'}`} />
+                    {/* Crisp Double Line Divider */}
+                    <div className={`border-t-2 border-b border-black h-[5px] w-full ${isUltraCompact ? 'my-0.5 print:my-0.5' : 'my-1.5'}`} />
                   </div>
 
                   {/* RAPORT TITLE */}
-                  <div className={`text-center ${isUltraCompact ? 'my-1 print:my-0' : 'my-2 print:my-0.5'}`}>
-                    <h2 className="inline-block border-b-2 border-black pb-0.5 text-base font-bold tracking-wide print:text-xs">
-                      LAPORAN HASIL BELAJAR SANTRI / تقرير نتائج الدراسة
+                  <div className={`text-center ${isUltraCompact ? 'my-0.5 print:my-0.5' : 'my-1.5 print:my-1'}`}>
+                    <h2 className={`inline-flex items-center justify-center gap-1.5 border-b-2 border-black pb-0.5 font-extrabold text-black ${isUltraCompact ? 'text-[14.5px] print:text-[14px]' : 'text-[16.5px] print:text-[15.5px]'}`}>
+                      <span className="font-sans tracking-wide">LAPORAN HASIL BELAJAR SANTRI</span>
+                      <span className="font-sans">/</span>
+                      <span dir="rtl" className="font-serif tracking-normal leading-normal text-[17px]">تقرير نتائج الدراسة</span>
                     </h2>
                   </div>
 
                   {/* STUDENT BIODATA GRID */}
-                  <div className={`grid grid-cols-2 gap-4 print:gap-2 ${isUltraCompact ? 'text-xs print:text-[8.5px] my-1 print:my-0.5' : isCompact ? 'text-xs print:text-[9px] my-2 print:my-1' : 'text-xs print:text-[10px] my-3 print:my-1'} font-sans border border-slate-100 p-3 print:p-0 rounded-lg bg-slate-50/50 print:bg-white print:border-none`}>
-                    <table className="w-full">
+                  <div className={`grid grid-cols-2 gap-4 print:gap-3 ${isUltraCompact ? 'text-[12px] print:text-[11.5px] my-0.5 print:my-0.5' : isCompact ? 'text-[13px] print:text-[12.5px] my-1.5 print:my-1' : 'text-[13.5px] print:text-[13px] my-2 print:my-1.5'} font-sans bg-white px-1 text-black`}>
+                    <table className="w-full text-black">
                       <tbody>
                         <tr>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-bold text-slate-500 w-28`}>Nama Santri</td>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-extrabold text-slate-950 uppercase`}>: {st.nama}</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black w-28`}>Nama Santri</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-extrabold text-black uppercase`}>: {st.nama}</td>
                         </tr>
                         <tr>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-bold text-slate-500`}>NIS / رقم القيد</td>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-semibold text-slate-800`}>: {st.nis}</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black`}>NIS / <span dir="rtl" className="font-serif tracking-normal">رقم القيد</span></td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black`}>: {st.nis}</td>
                         </tr>
                         <tr>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-bold text-slate-500`}>Tahun Ajaran</td>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-semibold text-slate-800`}>: {st.tahunAjaran}</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black`}>Tahun Ajaran</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black`}>: {st.tahunAjaran}</td>
                         </tr>
                       </tbody>
                     </table>
-                    <table className="w-full">
+                    <table className="w-full text-black">
                       <tbody>
                         <tr>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-bold text-slate-500 w-28`}>Jenjang Kelas</td>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-semibold text-slate-800`}>: {st.kelas}</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black w-28`}>Jenjang Kelas</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black`}>: {st.kelas}</td>
                         </tr>
                         <tr>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-bold text-slate-500`}>Semester</td>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-semibold text-slate-800`}>: {st.semester} / {st.semester === 'Ganjil' ? 'الفصل الأول' : 'الفصل الثاني'}</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black`}>Semester</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black`}>: {st.semester} / <span dir="rtl" className="font-serif tracking-normal">{st.semester === 'Ganjil' ? 'الفصل الأول' : 'الفصل الثاني'}</span></td>
                         </tr>
                         <tr>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-bold text-slate-500`}>Wali Kelas</td>
-                          <td className={`py-1 ${isUltraCompact ? 'print:py-[1px]' : 'print:py-0.5'} font-semibold text-slate-800`}>: {waliKelas}</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black`}>Wali Kelas</td>
+                          <td className={`${isUltraCompact ? 'py-[1.5px]' : 'py-0.5'} font-bold text-black`}>: {waliKelas}</td>
                         </tr>
                       </tbody>
                     </table>
                   </div>
 
                   {/* GRADES TABLE */}
-                  <div className={`overflow-x-auto print:overflow-visible ${isUltraCompact ? 'my-1.5 print:my-0.5' : isCompact ? 'my-2 print:my-1' : 'my-3 print:my-1'}`}>
-                    <table className={`w-full table-fixed text-[10.5px] ${isUltraCompact ? 'print:text-[8px]' : isCompact ? 'print:text-[9px]' : 'print:text-[9.5px]'} border border-black border-collapse text-center`}>
+                  <div className={`overflow-x-auto print:overflow-visible ${isUltraCompact ? 'my-1 print:my-0.5' : isCompact ? 'my-1.5 print:my-1' : 'my-2 print:my-1.5'}`}>
+                    <table className={`w-full table-fixed font-sans ${isUltraCompact ? 'text-[10.5px] print:text-[10px]' : isCompact ? 'text-[11px] print:text-[10.5px]' : 'text-[12px] print:text-[11.5px]'} border border-black border-collapse text-center text-black bg-white`}>
                       <thead>
-                        <tr className="bg-slate-50 border border-black">
+                        <tr className="text-black">
                           {/* LEFT HALF HEADER */}
-                          <th className={`border-r border-black ${cellCls} w-[4%] font-bold align-middle`} colSpan={1} rowSpan={2}>No</th>
-                          <th className={`border-r border-black ${cellCls} text-left w-[20%] font-bold align-middle`} rowSpan={2}>Mata Pelajaran</th>
-                          <th className={`border-r border-black ${cellCls} font-bold w-[26%] align-middle`} colSpan={2}>Hasil Tes / الدرجات العقلية</th>
+                          <th className={`border-r border-b border-black ${cellCls} !px-0.5 w-[3.5%] font-extrabold align-middle text-black`} colSpan={1} rowSpan={2}>No</th>
+                          <th className={`border-r border-b border-black ${cellCls} text-left w-[18.5%] font-extrabold align-middle text-black`} rowSpan={2}>Mata Pelajaran</th>
+                          <th className={`border-r border-b border-black ${cellCls} font-extrabold w-[28%] align-middle text-black`} colSpan={2}>Hasil Tes / <span className="font-serif text-[12px] tracking-normal" dir="rtl">الدرجات العقلية</span></th>
                           
                           {/* RIGHT HALF HEADER */}
-                          <th className={`border-r border-black ${cellCls} font-bold w-[26%] align-middle`} colSpan={2} dir="rtl">الدرجات العقلية</th>
-                          <th className={`border-r border-black ${cellCls} text-right w-[20%] font-serif font-bold align-middle`} rowSpan={2} dir="rtl">المواد الدراسية</th>
-                          <th className={`${cellCls} w-[4%] font-serif font-bold align-middle`} rowSpan={2} dir="rtl">رقم</th>
+                          <th className={`border-r border-b border-black ${cellCls} font-serif font-extrabold text-[12px] tracking-normal w-[28%] align-middle text-black`} colSpan={2} dir="rtl">الدرجات العقلية</th>
+                          <th className={`border-r border-b border-black ${cellCls} text-right w-[18.5%] font-serif font-extrabold text-[12px] tracking-normal align-middle text-black`} rowSpan={2} dir="rtl">المواد الدراسية</th>
+                          <th className={`border-b border-black ${cellCls} !px-0.5 w-[3.5%] font-serif font-extrabold text-[12px] tracking-normal align-middle text-black`} rowSpan={2} dir="rtl">رقم</th>
                         </tr>
-                        <tr className="bg-slate-50 border border-black">
+                        <tr className="text-black">
                           {/* Left subheaders */}
-                          <th className={`border-r border-black ${cellCls} w-[7%] font-bold align-middle`}>Angka</th>
-                          <th className={`border-r border-black ${cellCls} w-[19%] font-bold text-left align-middle`}>Huruf</th>
+                          <th className={`border-r border-b border-black ${cellCls} w-[6%] font-extrabold align-middle text-black`}>Angka</th>
+                          <th className={`border-r border-b border-black ${cellCls} w-[22%] font-extrabold text-left align-middle text-black`}>Huruf</th>
                           {/* Right subheaders */}
-                          <th className={`border-r border-black ${cellCls} w-[19%] font-serif font-bold text-right align-middle`} dir="rtl">كتابة</th>
-                          <th className={`border-r border-black ${cellCls} w-[7%] font-serif font-bold align-middle`} dir="rtl">رقما</th>
+                          <th className={`border-r border-b border-black ${cellCls} w-[22%] font-serif font-extrabold text-[12px] tracking-normal text-right align-middle text-black`} dir="rtl">كتابة</th>
+                          <th className={`border-r border-b border-black ${cellCls} w-[6%] font-serif font-extrabold text-[12px] tracking-normal align-middle text-black`} dir="rtl">رقما</th>
                         </tr>
                       </thead>
                       <tbody>
                         {/* CATEGORY A: TERTULIS */}
                         {gradesCatA.length > 0 && (
                           <>
-                            <tr className="bg-slate-100/60 font-bold border-b border-black text-left">
-                              <td className={`${cellCls} border-r border-black text-center font-extrabold text-slate-800`}>A</td>
-                              <td className={`${cellCls} border-r border-black font-extrabold`} colSpan={3}>Tertulis</td>
-                              <td className={`${cellCls} border-r border-black text-right font-serif font-extrabold`} colSpan={3}>التحريرية</td>
-                              <td className={`${cellCls} text-center font-serif font-extrabold`}>أ</td>
+                            <tr className="bg-white font-extrabold border-b border-black text-left text-black">
+                              <td className={`${cellCls} border-r border-black text-center font-extrabold text-black`}>A</td>
+                              <td className={`${cellCls} border-r border-black font-extrabold text-black`} colSpan={3}>Tertulis</td>
+                              <td className={`${cellCls} border-r border-black text-right font-serif text-[12px] font-extrabold text-black`} colSpan={3} dir="rtl">التحريرية</td>
+                              <td className={`${cellCls} text-center font-serif text-[12px] font-extrabold text-black`}>أ</td>
                             </tr>
                             {gradesCatA.map(g => (
-                              <tr key={`A-${g.no}`} className="border-b border-black hover:bg-slate-50/20">
-                                <td className={`${cellCls} border-r border-black font-semibold text-slate-500 text-center`}>{g.no}</td>
-                                <td className={`${cellCls} border-r border-black text-left font-bold text-slate-800`}>{g.nameId}</td>
-                                <td className={`${cellCls} border-r border-black font-extrabold text-slate-900 text-center`}>{g.score}</td>
-                                <td className={`${cellCls} border-r border-black text-left text-slate-500 font-medium italic`}>{g.spelledId}</td>
-                                <td className={`${cellCls} border-r border-black text-right font-serif text-emerald-950 font-bold`} dir="rtl">{g.spelledAr}</td>
-                                <td className={`${cellCls} border-r border-black font-serif text-emerald-950 font-bold text-center`}>{toArabicDigits(g.score)}</td>
-                                <td className={`${cellCls} border-r border-black text-right font-serif font-bold text-emerald-950`} dir="rtl">{g.nameAr}</td>
-                                <td className={`${cellCls} font-serif text-slate-500 font-bold text-center`}>{toArabicDigits(g.no)}</td>
+                              <tr key={`A-${g.no}`} className="border-b border-black text-black">
+                                <td className={`${cellCls} border-r border-black font-bold text-black text-center`}>{g.no}</td>
+                                <td className={`${cellCls} border-r border-black text-left font-bold text-black break-words`}>{g.nameId}</td>
+                                <td className={`${cellCls} border-r border-black font-extrabold text-black text-center`}>{g.score}</td>
+                                <td className={`${cellCls} border-r border-black text-left text-black font-semibold italic break-words`}>{g.spelledId}</td>
+                                <td className={`${cellCls} border-r border-black text-right font-serif text-[12px] text-black font-bold break-words`} dir="rtl">{g.spelledAr}</td>
+                                <td className={`${cellCls} border-r border-black font-serif text-[12px] text-black font-bold text-center`}>{toArabicDigits(g.score)}</td>
+                                <td className={`${cellCls} border-r border-black text-right font-serif text-[12px] font-bold text-black break-words`} dir="rtl">{g.nameAr}</td>
+                                <td className={`${cellCls} font-serif text-[12px] text-black font-bold text-center`}>{toArabicDigits(g.no)}</td>
                               </tr>
                             ))}
                           </>
@@ -832,22 +866,22 @@ export default function RaportPrint({
                         {/* CATEGORY B: HAFALAN / MEMBACA */}
                         {gradesCatB.length > 0 && (
                           <>
-                            <tr className="bg-slate-100/60 font-bold border-b border-black text-left">
-                              <td className={`${cellCls} border-r border-black text-center font-extrabold text-slate-800`}>B</td>
-                              <td className={`${cellCls} border-r border-black font-extrabold`} colSpan={3}>Hafalan / Membaca</td>
-                              <td className={`${cellCls} border-r border-black text-right font-serif font-extrabold`} colSpan={3}>الحفظ والقراءة</td>
-                              <td className={`${cellCls} text-center font-serif font-extrabold`}>ب</td>
+                            <tr className="bg-white font-extrabold border-b border-black text-left text-black">
+                              <td className={`${cellCls} border-r border-black text-center font-extrabold text-black`}>B</td>
+                              <td className={`${cellCls} border-r border-black font-extrabold text-black`} colSpan={3}>Hafalan / Membaca</td>
+                              <td className={`${cellCls} border-r border-black text-right font-serif text-[12px] font-extrabold text-black`} colSpan={3} dir="rtl">الحفظ والقراءة</td>
+                              <td className={`${cellCls} text-center font-serif text-[12px] font-extrabold text-black`}>ب</td>
                             </tr>
                             {gradesCatB.map(g => (
-                              <tr key={`B-${g.no}`} className="border-b border-black hover:bg-slate-50/20">
-                                <td className={`${cellCls} border-r border-black font-semibold text-slate-500 text-center`}>{g.no}</td>
-                                <td className={`${cellCls} border-r border-black text-left font-bold text-slate-800`}>{g.nameId}</td>
-                                <td className={`${cellCls} border-r border-black font-extrabold text-slate-900 text-center`}>{g.score}</td>
-                                <td className={`${cellCls} border-r border-black text-left text-slate-500 font-medium italic`}>{g.spelledId}</td>
-                                <td className={`${cellCls} border-r border-black text-right font-serif text-emerald-950 font-bold`} dir="rtl">{g.spelledAr}</td>
-                                <td className={`${cellCls} border-r border-black font-serif text-emerald-950 font-bold text-center`}>{toArabicDigits(g.score)}</td>
-                                <td className={`${cellCls} border-r border-black text-right font-serif font-bold text-emerald-950`} dir="rtl">{g.nameAr}</td>
-                                <td className={`${cellCls} font-serif text-slate-500 font-bold text-center`}>{toArabicDigits(g.no)}</td>
+                              <tr key={`B-${g.no}`} className="border-b border-black text-black">
+                                <td className={`${cellCls} border-r border-black font-bold text-black text-center`}>{g.no}</td>
+                                <td className={`${cellCls} border-r border-black text-left font-bold text-black break-words`}>{g.nameId}</td>
+                                <td className={`${cellCls} border-r border-black font-extrabold text-black text-center`}>{g.score}</td>
+                                <td className={`${cellCls} border-r border-black text-left text-black font-semibold italic break-words`}>{g.spelledId}</td>
+                                <td className={`${cellCls} border-r border-black text-right font-serif text-[12px] text-black font-bold break-words`} dir="rtl">{g.spelledAr}</td>
+                                <td className={`${cellCls} border-r border-black font-serif text-[12px] text-black font-bold text-center`}>{toArabicDigits(g.score)}</td>
+                                <td className={`${cellCls} border-r border-black text-right font-serif text-[12px] font-bold text-black break-words`} dir="rtl">{g.nameAr}</td>
+                                <td className={`${cellCls} font-serif text-[12px] text-black font-bold text-center`}>{toArabicDigits(g.no)}</td>
                               </tr>
                             ))}
                           </>
@@ -856,62 +890,62 @@ export default function RaportPrint({
                         {/* CATEGORY C: MENULIS */}
                         {gradesCatC.length > 0 && (
                           <>
-                            <tr className="bg-slate-100/60 font-bold border-b border-black text-left">
-                              <td className={`${cellCls} border-r border-black text-center font-extrabold text-slate-800`}>C</td>
-                              <td className={`${cellCls} border-r border-black font-extrabold`} colSpan={3}>Menulis</td>
-                              <td className={`${cellCls} border-r border-black text-right font-serif font-extrabold`} colSpan={3}>الكتابة</td>
-                              <td className={`${cellCls} text-center font-serif font-extrabold`}>ج</td>
+                            <tr className="bg-white font-extrabold border-b border-black text-left text-black">
+                              <td className={`${cellCls} border-r border-black text-center font-extrabold text-black`}>C</td>
+                              <td className={`${cellCls} border-r border-black font-extrabold text-black`} colSpan={3}>Menulis</td>
+                              <td className={`${cellCls} border-r border-black text-right font-serif text-[12px] font-extrabold text-black`} colSpan={3} dir="rtl">الكتابة</td>
+                              <td className={`${cellCls} text-center font-serif text-[12px] font-extrabold text-black`}>ج</td>
                             </tr>
                             {gradesCatC.map(g => (
-                              <tr key={`C-${g.no}`} className="border-b border-black hover:bg-slate-50/20">
-                                <td className={`${cellCls} border-r border-black font-semibold text-slate-500 text-center`}>{g.no}</td>
-                                <td className={`${cellCls} border-r border-black text-left font-bold text-slate-800`}>{g.nameId}</td>
-                                <td className={`${cellCls} border-r border-black font-extrabold text-slate-900 text-center`}>{g.score}</td>
-                                <td className={`${cellCls} border-r border-black text-left text-slate-500 font-medium italic`}>{g.spelledId}</td>
-                                <td className={`${cellCls} border-r border-black text-right font-serif text-emerald-950 font-bold`} dir="rtl">{g.spelledAr}</td>
-                                <td className={`${cellCls} border-r border-black font-serif text-emerald-950 font-bold text-center`}>{toArabicDigits(g.score)}</td>
-                                <td className={`${cellCls} border-r border-black text-right font-serif font-bold text-emerald-950`} dir="rtl">{g.nameAr}</td>
-                                <td className={`${cellCls} font-serif text-slate-500 font-bold text-center`}>{toArabicDigits(g.no)}</td>
+                              <tr key={`C-${g.no}`} className="border-b border-black text-black">
+                                <td className={`${cellCls} border-r border-black font-bold text-black text-center`}>{g.no}</td>
+                                <td className={`${cellCls} border-r border-black text-left font-bold text-black break-words`}>{g.nameId}</td>
+                                <td className={`${cellCls} border-r border-black font-extrabold text-black text-center`}>{g.score}</td>
+                                <td className={`${cellCls} border-r border-black text-left text-black font-semibold italic break-words`}>{g.spelledId}</td>
+                                <td className={`${cellCls} border-r border-black text-right font-serif text-[12px] text-black font-bold break-words`} dir="rtl">{g.spelledAr}</td>
+                                <td className={`${cellCls} border-r border-black font-serif text-[12px] text-black font-bold text-center`}>{toArabicDigits(g.score)}</td>
+                                <td className={`${cellCls} border-r border-black text-right font-serif text-[12px] font-bold text-black break-words`} dir="rtl">{g.nameAr}</td>
+                                <td className={`${cellCls} font-serif text-[12px] text-black font-bold text-center`}>{toArabicDigits(g.no)}</td>
                               </tr>
                             ))}
                           </>
                         )}
 
                         {/* FOOTER ROW 1: JUMLAH */}
-                        <tr className="border border-black font-bold bg-slate-50">
+                        <tr className="border border-black font-bold bg-white text-black">
                           <td className={`${footerCellCls} border-r border-black text-center`}></td>
-                          <td className={`${footerCellCls} border-r border-black text-left uppercase text-slate-900`}>Jumlah / الجملة</td>
-                          <td className={`${footerCellCls} border-r border-black text-center font-extrabold text-slate-950 text-xs`}>{formattedTotal}</td>
-                          <td className={`${footerCellCls} border-r border-black text-left text-[10px] font-normal italic text-slate-500`}>{terbilangIndo(totalScore)}</td>
-                          <td className={`${footerCellCls} border-r border-black text-right font-serif text-[10px] font-bold text-emerald-950`} dir="rtl">{terbilangArab(totalScore)}</td>
-                          <td className={`${footerCellCls} border-r border-black text-center font-serif font-bold text-emerald-950`}>{toArabicDigits(formattedTotal)}</td>
-                          <td className={`${footerCellCls} border-r border-black text-right font-serif uppercase text-slate-900`}>الجملة</td>
+                          <td className={`${footerCellCls} border-r border-black text-left uppercase text-black font-extrabold`}>Jumlah / <span className="font-serif text-[12px]" dir="rtl">الجملة</span></td>
+                          <td className={`${footerCellCls} border-r border-black text-center font-extrabold text-black`}>{formattedTotal}</td>
+                          <td className={`${footerCellCls} border-r border-black text-left font-semibold italic text-black break-words`}>{terbilangIndo(totalScore)}</td>
+                          <td className={`${footerCellCls} border-r border-black text-right font-serif text-[12px] font-bold text-black break-words`} dir="rtl">{terbilangArab(totalScore)}</td>
+                          <td className={`${footerCellCls} border-r border-black text-center font-serif text-[12px] font-extrabold text-black`}>{toArabicDigits(formattedTotal)}</td>
+                          <td className={`${footerCellCls} border-r border-black text-right font-serif text-[12px] uppercase text-black font-extrabold`} dir="rtl">الجملة</td>
                           <td className={`${footerCellCls} text-center font-serif`}></td>
                         </tr>
 
                         {/* FOOTER ROW 2: RATA-RATA */}
-                        <tr className="border border-black font-bold bg-slate-50">
+                        <tr className="border border-black font-bold bg-white text-black">
                           <td className={`${footerCellCls} border-r border-black text-center`}></td>
-                          <td className={`${footerCellCls} border-r border-black text-left uppercase text-slate-900`}>Rata-rata / متوسط الدرجة</td>
-                          <td className={`${footerCellCls} border-r border-black text-center font-extrabold text-slate-950 text-xs`}>{averageScore}</td>
-                          <td className={`${footerCellCls} border-r border-black text-left text-[10px]`} colSpan={2}></td>
-                          <td className={`${footerCellCls} border-r border-black text-center font-serif font-bold text-emerald-950`}>{toArabicDigits(averageScore)}</td>
-                          <td className={`${footerCellCls} border-r border-black text-right font-serif uppercase text-slate-900`}>متوسط الدرجة</td>
+                          <td className={`${footerCellCls} border-r border-black text-left uppercase text-black font-extrabold`}>Rata-rata / <span className="font-serif text-[12px]" dir="rtl">متوسط الدرجة</span></td>
+                          <td className={`${footerCellCls} border-r border-black text-center font-extrabold text-black`}>{averageScore}</td>
+                          <td className={`${footerCellCls} border-r border-black text-left`} colSpan={2}></td>
+                          <td className={`${footerCellCls} border-r border-black text-center font-serif text-[12px] font-extrabold text-black`}>{toArabicDigits(averageScore)}</td>
+                          <td className={`${footerCellCls} border-r border-black text-right font-serif text-[12px] uppercase text-black font-extrabold`} dir="rtl">متوسط الدرجة</td>
                           <td className={`${footerCellCls} text-center font-serif`}></td>
                         </tr>
 
                         {/* FOOTER ROW 3: PERINGKAT (DETERMINED BY USER TOGGLE) */}
                         {showRanking && (
-                          <tr className="border border-black font-bold bg-slate-50">
-                            <td className="p-1.5 border-r border-black text-center"></td>
-                            <td className="p-1.5 border-r border-black text-left uppercase text-slate-900">Peringkat / الرتبة</td>
-                            <td className="p-1.5 text-center font-sans font-bold text-[11px] py-2" colSpan={6}>
+                          <tr className="border border-black font-bold bg-white text-black">
+                            <td className={`${footerCellCls} border-r border-black text-center`}></td>
+                            <td className={`${footerCellCls} border-r border-black text-left uppercase text-black font-extrabold`}>Peringkat / <span className="font-serif text-[12px]" dir="rtl">الرتبة</span></td>
+                            <td className={`${footerCellCls} text-center font-sans font-extrabold text-black`} colSpan={6}>
                               {manualWriteRank ? (
-                                <span className="tracking-widest">
+                                <span className="tracking-widest text-black">
                                   Peringkat ke .................... dari .................... santri
                                 </span>
                               ) : (
-                                <span className="tracking-wide text-emerald-950">
+                                <span className="tracking-wide text-black">
                                   Peringkat ke {rankInfo.rank} dari {rankInfo.totalStudents} santri
                                 </span>
                               )}
@@ -923,132 +957,132 @@ export default function RaportPrint({
                   </div>
 
                   {/* ATTENDANCE & KEPRIBADIAN SIDE-BY-SIDE */}
-                  <div className={`grid grid-cols-2 gap-4 print:gap-2 ${isUltraCompact ? 'my-1 print:my-0.5 text-[10px] print:text-[8px]' : isCompact ? 'my-2 print:my-1 text-[11px] print:text-[9px]' : 'my-3 print:my-1.5 text-[11px] print:text-[9.5px]'} font-sans print-avoid-break`}>
+                  <div className={`grid grid-cols-2 gap-3 print:gap-2.5 ${isUltraCompact ? 'my-1 print:my-0.5 text-[11px] print:text-[10.5px]' : isCompact ? 'my-1.5 print:my-1 text-[12px] print:text-[11.5px]' : 'my-2 print:my-1.5 text-[12.5px] print:text-[12px]'} font-sans print-avoid-break text-black`}>
                     {/* 1. KEPRIBADIAN TABLE */}
-                    <table className="w-full border border-black border-collapse">
+                    <table className="w-full border border-black border-collapse text-black bg-white">
                       <thead>
-                        <tr className="bg-slate-50 border-b border-black">
-                          <th colSpan={3} className={`${cellCls} border-r border-black font-bold uppercase text-[9px] text-left`}>KEPRIBADIAN</th>
-                          <th className={`${cellCls} font-serif font-bold uppercase text-[9px] text-right`}>احوال الطالب</th>
+                        <tr className="border-b border-black text-black">
+                          <th colSpan={3} className={`${cellCls} border-r border-black font-extrabold uppercase text-left text-black`}>KEPRIBADIAN</th>
+                          <th className={`${cellCls} font-serif text-[12px] tracking-normal font-extrabold uppercase text-right text-black`} dir="rtl">احوال الطالب</th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr className="border-b border-black">
-                          <td className={`${cellCls} border-r border-black font-semibold text-slate-800 text-left`}>1. Akhlaq</td>
-                          <td className={`${cellCls} text-center font-extrabold text-slate-900`}>{st.akhlaq || 'B'}</td>
-                          <td className={`${cellCls} border-r border-black font-serif text-emerald-950 text-right font-bold`} dir="rtl">{getPersonalityAr(st.akhlaq || 'B')}</td>
-                          <td className={`${cellCls} font-serif font-semibold text-right text-emerald-950`} dir="rtl">اخلاق</td>
+                          <td className={`${cellCls} border-r border-black font-bold text-black text-left`}>1. Akhlaq</td>
+                          <td className={`${cellCls} text-center font-extrabold text-black`}>{st.akhlaq || 'B'}</td>
+                          <td className={`${cellCls} border-r border-black font-serif text-[12px] tracking-normal text-black text-right font-bold`} dir="rtl">{getPersonalityAr(st.akhlaq || 'B')}</td>
+                          <td className={`${cellCls} font-serif text-[12px] tracking-normal font-bold text-right text-black`} dir="rtl">اخلاق</td>
                         </tr>
                         <tr className="border-b border-black">
-                          <td className={`${cellCls} border-r border-black font-semibold text-slate-800 text-left`}>2. Kerajinan</td>
-                          <td className={`${cellCls} text-center font-extrabold text-slate-900`}>{st.kerajinan || 'B'}</td>
-                          <td className={`${cellCls} border-r border-black font-serif text-emerald-950 text-right font-bold`} dir="rtl">{getPersonalityAr(st.kerajinan || 'B')}</td>
-                          <td className={`${cellCls} font-serif font-semibold text-right text-emerald-950`} dir="rtl">مجتهد</td>
+                          <td className={`${cellCls} border-r border-black font-bold text-black text-left`}>2. Kerajinan</td>
+                          <td className={`${cellCls} text-center font-extrabold text-black`}>{st.kerajinan || 'B'}</td>
+                          <td className={`${cellCls} border-r border-black font-serif text-[12px] tracking-normal text-black text-right font-bold`} dir="rtl">{getPersonalityAr(st.kerajinan || 'B')}</td>
+                          <td className={`${cellCls} font-serif text-[12px] tracking-normal font-bold text-right text-black`} dir="rtl">مجتهد</td>
                         </tr>
                         <tr className="border-b border-black">
-                          <td className={`${cellCls} border-r border-black font-semibold text-slate-800 text-left`}>3. Kedisiplinan</td>
-                          <td className={`${cellCls} text-center font-extrabold text-slate-900`}>{st.kedisiplinan || 'B'}</td>
-                          <td className={`${cellCls} border-r border-black font-serif text-emerald-950 text-right font-bold`} dir="rtl">{getPersonalityAr(st.kedisiplinan || 'B')}</td>
-                          <td className={`${cellCls} font-serif font-semibold text-right text-emerald-950`} dir="rtl">تأديب</td>
+                          <td className={`${cellCls} border-r border-black font-bold text-black text-left`}>3. Kedisiplinan</td>
+                          <td className={`${cellCls} text-center font-extrabold text-black`}>{st.kedisiplinan || 'B'}</td>
+                          <td className={`${cellCls} border-r border-black font-serif text-[12px] tracking-normal text-black text-right font-bold`} dir="rtl">{getPersonalityAr(st.kedisiplinan || 'B')}</td>
+                          <td className={`${cellCls} font-serif text-[12px] tracking-normal font-bold text-right text-black`} dir="rtl">تأديب</td>
                         </tr>
                         <tr>
-                          <td className={`${cellCls} border-r border-black font-semibold text-slate-800 text-left`}>4. Kerapihan</td>
-                          <td className={`${cellCls} text-center font-extrabold text-slate-900`}>{st.kerapihan || 'B'}</td>
-                          <td className={`${cellCls} border-r border-black font-serif text-emerald-950 text-right font-bold`} dir="rtl">{getPersonalityAr(st.kerapihan || 'B')}</td>
-                          <td className={`${cellCls} font-serif font-semibold text-right text-emerald-950`} dir="rtl">نظافة</td>
+                          <td className={`${cellCls} border-r border-black font-bold text-black text-left`}>4. Kerapihan</td>
+                          <td className={`${cellCls} text-center font-extrabold text-black`}>{st.kerapihan || 'B'}</td>
+                          <td className={`${cellCls} border-r border-black font-serif text-[12px] tracking-normal text-black text-right font-bold`} dir="rtl">{getPersonalityAr(st.kerapihan || 'B')}</td>
+                          <td className={`${cellCls} font-serif text-[12px] tracking-normal font-bold text-right text-black`} dir="rtl">نظافة</td>
                         </tr>
                       </tbody>
                     </table>
 
                     {/* 2. ABSENSI TABLE */}
-                    <table className="w-full border border-black border-collapse text-center">
+                    <table className="w-full border border-black border-collapse text-center text-black bg-white">
                       <thead>
-                        <tr className="bg-slate-50 border-b border-black">
-                          <th colSpan={3} className={`${cellCls} border-r border-black font-bold uppercase text-[9px] text-left`}>Absensi</th>
-                          <th className={`${cellCls} font-serif font-bold uppercase text-[9px] text-right`}>كشف الغياب</th>
+                        <tr className="border-b border-black text-black">
+                          <th colSpan={3} className={`${cellCls} border-r border-black font-extrabold uppercase text-left text-black`}>Absensi</th>
+                          <th className={`${cellCls} font-serif text-[12px] tracking-normal font-extrabold uppercase text-right text-black`} dir="rtl">كشف الغياب</th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr className="border-b border-black">
-                          <td className={`${cellCls} border-r border-black font-semibold text-slate-800 text-left`}>Sakit</td>
-                          <td className={`${cellCls} text-center font-extrabold text-slate-900`}>{st.sakit > 0 ? st.sakit : '-'}</td>
-                          <td className={`${cellCls} text-center font-serif font-bold text-slate-700`}>{st.sakit > 0 ? toArabicDigits(st.sakit) : '-'}</td>
-                          <td className={`${cellCls} font-serif font-semibold text-right text-emerald-950`} dir="rtl">بعذر</td>
+                          <td className={`${cellCls} border-r border-black font-bold text-black text-left`}>Sakit</td>
+                          <td className={`${cellCls} text-center font-extrabold text-black`}>{st.sakit > 0 ? st.sakit : '-'}</td>
+                          <td className={`${cellCls} text-center font-serif text-[12px] tracking-normal font-bold text-black`}>{st.sakit > 0 ? toArabicDigits(st.sakit) : '-'}</td>
+                          <td className={`${cellCls} font-serif text-[12px] tracking-normal font-bold text-right text-black`} dir="rtl">بعذر</td>
                         </tr>
                         <tr className="border-b border-black">
-                          <td className={`${cellCls} border-r border-black font-semibold text-slate-800 text-left`}>Izin</td>
-                          <td className={`${cellCls} text-center font-extrabold text-slate-900`}>{st.izin > 0 ? st.izin : '-'}</td>
-                          <td className={`${cellCls} text-center font-serif font-bold text-slate-700`}>{st.izin > 0 ? toArabicDigits(st.izin) : '-'}</td>
-                          <td className={`${cellCls} font-serif font-semibold text-right text-emerald-950`} dir="rtl">بغير عذر</td>
+                          <td className={`${cellCls} border-r border-black font-bold text-black text-left`}>Izin</td>
+                          <td className={`${cellCls} text-center font-extrabold text-black`}>{st.izin > 0 ? st.izin : '-'}</td>
+                          <td className={`${cellCls} text-center font-serif text-[12px] tracking-normal font-bold text-black`}>{st.izin > 0 ? toArabicDigits(st.izin) : '-'}</td>
+                          <td className={`${cellCls} font-serif text-[12px] tracking-normal font-bold text-right text-black`} dir="rtl">بغير عذر</td>
                         </tr>
                         <tr className="border-b border-black">
-                          <td className={`${cellCls} border-r border-black font-semibold text-slate-800 text-left`}>Alpa</td>
-                          <td className={`${cellCls} text-center font-extrabold text-slate-900`}>{st.alpa > 0 ? st.alpa : '-'}</td>
-                          <td className={`${cellCls} text-center font-serif font-bold text-slate-700`}>{st.alpa > 0 ? toArabicDigits(st.alpa) : '-'}</td>
-                          <td className={`${cellCls} font-serif font-semibold text-right text-emerald-950`} dir="rtl">بغير بيان</td>
+                          <td className={`${cellCls} border-r border-black font-bold text-black text-left`}>Alpa</td>
+                          <td className={`${cellCls} text-center font-extrabold text-black`}>{st.alpa > 0 ? st.alpa : '-'}</td>
+                          <td className={`${cellCls} text-center font-serif text-[12px] tracking-normal font-bold text-black`}>{st.alpa > 0 ? toArabicDigits(st.alpa) : '-'}</td>
+                          <td className={`${cellCls} font-serif text-[12px] tracking-normal font-bold text-right text-black`} dir="rtl">بغير بيان</td>
                         </tr>
-                        <tr className="font-bold">
-                          <td className={`${cellCls} border-r border-black text-slate-900 text-left uppercase`}>Jumlah</td>
-                          <td className={`${cellCls} text-center font-extrabold text-slate-950`}>{(st.sakit + st.izin + st.alpa) > 0 ? (st.sakit + st.izin + st.alpa) : '-'}</td>
-                          <td className={`${cellCls} text-center font-serif font-extrabold text-slate-950`}>{(st.sakit + st.izin + st.alpa) > 0 ? toArabicDigits(st.sakit + st.izin + st.alpa) : '-'}</td>
-                          <td className={`${cellCls} font-serif font-bold text-right text-emerald-950`} dir="rtl">الجملة</td>
+                        <tr className="font-extrabold">
+                          <td className={`${cellCls} border-r border-black text-black text-left uppercase`}>Jumlah</td>
+                          <td className={`${cellCls} text-center font-extrabold text-black`}>{(st.sakit + st.izin + st.alpa) > 0 ? (st.sakit + st.izin + st.alpa) : '-'}</td>
+                          <td className={`${cellCls} text-center font-serif text-[12px] tracking-normal font-extrabold text-black`}>{(st.sakit + st.izin + st.alpa) > 0 ? toArabicDigits(st.sakit + st.izin + st.alpa) : '-'}</td>
+                          <td className={`${cellCls} font-serif text-[12px] tracking-normal font-extrabold text-right text-black`} dir="rtl">الجملة</td>
                         </tr>
                       </tbody>
                     </table>
                   </div>
 
                   {/* 3. CATATAN GURU */}
-                  <div className={`border border-black p-2 print:p-1.5 ${isUltraCompact ? 'my-1 print:my-0.5 text-[10px] print:text-[8.5px]' : isCompact ? 'my-2 print:my-1 text-xs print:text-[9.5px]' : 'my-3 print:my-1.5 text-xs print:text-[10px]'} print-avoid-break`}>
-                    <p className="font-extrabold text-slate-950 border-b border-black pb-1 print:pb-0.5 uppercase tracking-wider text-[10px] print:text-[9px] text-center">
+                  <div className={`border border-black ${isUltraCompact ? 'p-1.5 my-1 print:my-0.5 text-[11px] print:text-[10.5px]' : isCompact ? 'p-2 my-1.5 print:my-1 text-[12px] print:text-[11.5px]' : 'p-2 my-2 print:my-1.5 text-[12.5px] print:text-[12px]'} print-avoid-break text-black bg-white`}>
+                    <p className="font-extrabold text-black border-b border-black pb-0.5 uppercase tracking-wider text-center">
                       CATATAN WALI KELAS
                     </p>
-                    <p className={`text-center font-semibold italic ${isUltraCompact ? 'text-[10px] print:text-[8.5px] mt-0.5 print:mt-0' : isCompact ? 'text-xs print:text-[9px] mt-1 print:mt-0.5' : 'text-xs print:text-[10px] mt-1.5 print:mt-1'} min-h-[24px] print:min-h-0 text-slate-800 leading-relaxed`}>
+                    <p className={`text-center font-bold italic ${isUltraCompact ? 'mt-0.5' : 'mt-1'} min-h-[18px] print:min-h-0 text-black leading-snug`}>
                       "{st.catatan || 'Kurangi waktu bermain, tingkatkan lagi waktu belajarnya.'}"
                     </p>
                   </div>
 
                   {/* SIGNATURE GRID */}
-                  <div className={`mt-6 ${isUltraCompact ? 'print:mt-8' : isCompact ? 'print:mt-12' : 'print:mt-16'} text-xs text-center font-sans print-avoid-break`}>
+                  <div className={`${isUltraCompact ? 'mt-1.5 print:mt-1.5 text-[11.5px]' : isCompact ? 'mt-2.5 print:mt-2.5 text-[12px]' : 'mt-4 print:mt-4 text-[12.5px]'} text-center font-sans print-avoid-break text-black`}>
                     {/* TOP ROW: Orang Tua/Wali, Wali Kelas, Kepala Madin */}
-                    <div className={`grid grid-cols-3 gap-4 ${isUltraCompact ? 'mb-4 print:mb-4' : isCompact ? 'mb-6 print:mb-6' : 'mb-8 print:mb-10'} items-start`}>
+                    <div className={`grid grid-cols-3 gap-4 ${isUltraCompact ? 'mb-1.5 print:mb-1.5' : isCompact ? 'mb-2.5 print:mb-2.5' : 'mb-3.5 print:mb-3.5'} items-start`}>
                       {/* Parent */}
                       <div className={`flex flex-col justify-between ${sigHeightCls} print-avoid-break`}>
-                        <p className="font-semibold text-center">Orang Tua / Wali Santri</p>
+                        <p className="font-bold text-center text-black">Orang Tua / Wali Santri</p>
                         <div className={`${sigSpacerCls} flex items-center justify-center`} />
-                        <div className="border-b border-black w-32 mx-auto" />
+                        <div className="border-b border-black w-36 mx-auto" />
                       </div>
 
                       {/* Wali Kelas */}
                       <div className={`flex flex-col justify-between ${sigHeightCls} print-avoid-break`}>
-                        <p className="font-semibold text-center">Wali Kelas</p>
+                        <p className="font-bold text-center text-black">Wali Kelas</p>
                         <div className={`${sigSpacerCls} flex items-center justify-center`} />
-                        <p className="font-bold underline uppercase leading-tight text-center">{waliKelas}</p>
+                        <p className="font-extrabold underline uppercase leading-tight text-center text-black">{waliKelas}</p>
                       </div>
 
                       {/* Kepala Madin */}
                       <div className={`flex flex-col justify-between ${sigHeightCls} print-avoid-break`}>
-                        <p className="font-semibold text-center">Kepala Madrasah Diniyah</p>
+                        <p className="font-bold text-center text-black">Kepala Madrasah Diniyah</p>
                         <div className={`${sigSpacerCls} flex items-center justify-center`}>
                           {settings.ttdKepala && (
-                            <img src={settings.ttdKepala} alt="TTD Kepala" className={`${sigImgHeightCls} max-w-[100px] object-contain mx-auto`} />
+                            <img src={settings.ttdKepala} alt="TTD Kepala" className={`${sigImgHeightCls} max-w-[110px] object-contain mx-auto`} />
                           )}
                         </div>
-                        <p className="font-bold underline uppercase leading-tight text-center">{settings.namaKepala}</p>
+                        <p className="font-extrabold underline uppercase leading-tight text-center text-black">{settings.namaKepala}</p>
                       </div>
                     </div>
 
                     {/* BOTTOM ROW: Pengasuh (Centered) */}
-                    <div className={`flex flex-col items-center justify-between ${sigHeightCls} ${isUltraCompact ? 'mt-2 print:mt-8' : isCompact ? 'mt-3 print:mt-10' : 'mt-4 print:mt-12'} print-avoid-break`}>
-                      <p className="font-semibold text-center">
+                    <div className={`flex flex-col items-center justify-start ${isUltraCompact ? 'mt-2 print:mt-2' : 'mt-3 print:mt-3'} print-avoid-break`}>
+                      <p className="font-bold text-center text-black leading-snug">
                         Mengetahui,<br />
                         Pengasuh PPTQ Al-Husna BR
                       </p>
-                      <div className={`${sigSpacerCls} flex items-center justify-center`}>
+                      <div className={`${pengasuhSigSpacerCls} mt-2 mb-3 flex items-center justify-center`}>
                         {settings.ttdPengasuh && (
-                          <img src={settings.ttdPengasuh} alt="TTD Pengasuh" className={`${sigImgHeightCls} max-w-[100px] object-contain mx-auto`} />
+                          <img src={settings.ttdPengasuh} alt="TTD Pengasuh" className={`${sigImgHeightCls} max-w-[120px] object-contain mx-auto`} />
                         )}
                       </div>
-                      <p className="font-bold underline uppercase leading-tight text-center">{settings.namaPengasuh}</p>
+                      <p className="font-extrabold underline uppercase leading-snug text-center text-black">{settings.namaPengasuh}</p>
                     </div>
                   </div>
 

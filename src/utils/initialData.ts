@@ -16,7 +16,10 @@ export const INITIAL_SUBJECTS: Subject[] = [
   { id: 10, nameId: "Tajwid (Praktek)", nameAr: "تجويد", kkm: 70, category: "B" },
   
   // C. Menulis
-  { id: 11, nameId: "Metode Imla'", nameAr: "الأملاء القرآن", kkm: 70, category: "C" }
+  { id: 11, nameId: "Metode Imla'", nameAr: "الأملاء القرآن", kkm: 70, category: "C" },
+
+  // Mapel Fiqih khusus Sughro Awal Putri (pengganti Tarikh)
+  { id: 12, nameId: "Risalatul Mahid", nameAr: "رِسَالَةُ الْمَحِيْضِ", kkm: 70, category: "A" }
 ];
 
 export const INITIAL_CLASSES = [

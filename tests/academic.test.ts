@@ -17,7 +17,10 @@ import {
   normalizeTeacherName,
   PENDING_DEMOTION_REQUESTS,
   planBiodataFixes,
+  planExpandMuhammadNames,
+  planRisalatulMahidSwaps,
   planStudentClassTransfers,
+  planSughroAwalPutriRisalatulMahid,
   promoteAllStudents,
   stripListPrefix,
   subjectsForClass,
@@ -33,9 +36,37 @@ import {
   SUGHRO_AWAL_PUTRA_BIODATA,
 } from '../src/utils/presetSughroAwalPutra';
 import {
+  planSughroAwalPutraSpecialGradesImport,
+  SUGHRO_AWAL_PUTRA_SPECIAL_GRADES,
+} from '../src/utils/presetSughroAwalPutraGrades';
+import {
+  planSughroTsaniPutriGradesImport,
+  SUGHRO_TSANI_PUTRI_CLASS,
+  SUGHRO_TSANI_PUTRI_GRADES_DATA,
+} from '../src/utils/presetSughroTsaniPutriGrades';
+import {
   planSughroAwalPutriImport,
   SUGHRO_AWAL_PUTRI_BIODATA,
 } from '../src/utils/presetSughroAwalPutri';
+import {
+  MAHAD_ALY_CLASS,
+  MAHAD_ALY_NEW_BIODATA,
+  planMahadAlyImport,
+} from '../src/utils/presetMahadAly';
+import {
+  KUBRO_AWAL_PUTRA_CLASS,
+  KUBRO_AWAL_PUTRA_NEW_BIODATA,
+  planKubroAwalPutraImport,
+} from '../src/utils/presetKubroAwalPutra';
+import {
+  MAHAD_ALY_GRADES_DATA,
+  planMahadAlyGradesImport,
+} from '../src/utils/presetMahadAlyGrades';
+import {
+  KUBRO_AWAL_PUTRI_CLASS,
+  KUBRO_AWAL_PUTRI_NEW_BIODATA,
+  planKubroAwalPutriImport,
+} from '../src/utils/presetKubroAwalPutri';
 import { settings, student, subjects, mappings } from './fixtures';
 describe('academic periods', () => {
   it('excludes past semesters and years', () => {
@@ -470,5 +501,625 @@ describe('grade decimal truncation (max 2 digits after decimal)', () => {
     expect(terbilangIndo(85.129)).toBe('Delapan Puluh Lima Koma Satu Dua');
     expect(terbilangArab(85.129)).toBe('خمسة و ثمانون فاصلة واحد اثنان');
     expect(terbilangIndo(90)).toBe('Sembilan Puluh');
+  });
+});
+
+describe('Sughro Awal Putri Risalatul Mahid subject replacement', () => {
+  it('replaces Tarikh with Risalatul Mahid only in Sughro Awal Putri and keeps Fiqih intact', () => {
+    const baseSubjects = [
+      { id: 1, nameId: 'Fiqih', nameAr: 'المبدي الفقهية', kkm: 70, category: 'A' as const },
+      { id: 6, nameId: 'Tarikh', nameAr: 'خلاصة نور اليقين', kkm: 70, category: 'A' as const },
+    ];
+    const baseMappings = [
+      { kelas: 'Sughro Awal Putri', subjectId: 1 },
+      { kelas: 'Sughro Awal Putri', subjectId: 6 },
+      { kelas: 'Sughro Awal Putra', subjectId: 6 },
+    ];
+
+    const plan = planSughroAwalPutriRisalatulMahid(baseSubjects, baseMappings);
+    expect(plan.needsApply).toBe(true);
+    expect(plan.subjectToCreate).toMatchObject({
+      nameId: 'Risalatul Mahid',
+      nameAr: 'رِسَالَةُ الْمَحِيْضِ',
+      category: 'A',
+    });
+    expect(plan.removedTarikhId).toBe(6);
+    expect(plan.nextClassSubjects).toContainEqual({ kelas: 'Sughro Awal Putri', subjectId: 1 });
+    expect(plan.nextClassSubjects).toContainEqual({ kelas: 'Sughro Awal Putri', subjectId: plan.targetSubject.id });
+    expect(plan.nextClassSubjects).not.toContainEqual({ kelas: 'Sughro Awal Putri', subjectId: 6 });
+    expect(plan.nextClassSubjects).toContainEqual({ kelas: 'Sughro Awal Putra', subjectId: 6 });
+
+    const secondPlan = planSughroAwalPutriRisalatulMahid(
+      [...baseSubjects, plan.subjectToCreate!],
+      plan.nextClassSubjects,
+    );
+    expect(secondPlan.needsApply).toBe(false);
+    expect(secondPlan.subjectToCreate).toBeNull();
+    expect(secondPlan.removedTarikhId).toBeNull();
+  });
+
+  it('also replaces Tarikh with Risalatul Mahid in Sughro Tsani Putri without touching Putra classes', () => {
+    const baseSubjects = [
+      { id: 1, nameId: 'Fiqih', nameAr: 'المبدي الفقهية', kkm: 70, category: 'A' as const },
+      { id: 6, nameId: 'Tarikh', nameAr: 'خلاصة نور اليقين', kkm: 70, category: 'A' as const },
+      { id: 12, nameId: 'Risalatul Mahid', nameAr: 'رِسَالَةُ الْمَحِيْضِ', kkm: 70, category: 'A' as const },
+    ];
+    const baseMappings = [
+      { kelas: 'Sughro Awal Putri', subjectId: 1 },
+      { kelas: 'Sughro Awal Putri', subjectId: 12 },
+      { kelas: 'Sughro Tsani Putri', subjectId: 1 },
+      { kelas: 'Sughro Tsani Putri', subjectId: 6 },
+      { kelas: 'Sughro Tsani Putra', subjectId: 6 },
+    ];
+
+    const plan = planRisalatulMahidSwaps(baseSubjects, baseMappings);
+    expect(plan.needsApply).toBe(true);
+    expect(plan.subjectToCreate).toBeNull();
+    expect(plan.swaps).toEqual([
+      {
+        kelas: 'Sughro Tsani Putri',
+        removedTarikhId: 6,
+        addRisalatul: true,
+        needsApply: true,
+      },
+    ]);
+    expect(plan.nextClassSubjects).toContainEqual({ kelas: 'Sughro Tsani Putri', subjectId: 1 });
+    expect(plan.nextClassSubjects).toContainEqual({ kelas: 'Sughro Tsani Putri', subjectId: 12 });
+    expect(plan.nextClassSubjects).not.toContainEqual({ kelas: 'Sughro Tsani Putri', subjectId: 6 });
+    expect(plan.nextClassSubjects).toContainEqual({ kelas: 'Sughro Tsani Putra', subjectId: 6 });
+
+    const secondPlan = planRisalatulMahidSwaps(baseSubjects, plan.nextClassSubjects);
+    expect(secondPlan.needsApply).toBe(false);
+    expect(secondPlan.swaps).toEqual([]);
+  });
+});
+
+describe("Ma'had Aly new students preset import", () => {
+  it('creates 4 new female students with accurate NIS and parent phone, is idempotent, and preserves existing grades', () => {
+    expect(MAHAD_ALY_NEW_BIODATA).toHaveLength(4);
+
+    const emptyPlan = planMahadAlyImport([], settings, 'admin');
+    expect(emptyPlan.createCount).toBe(4);
+    expect(emptyPlan.updateCount).toBe(0);
+    expect(emptyPlan.toSave.every((s) => s.kelas === MAHAD_ALY_CLASS && s.gender === 'P')).toBe(true);
+
+    const jufia = emptyPlan.toSave.find((s) => s.nis === '786190529');
+    expect(jufia?.noHpOrangTua).toBe('085279718622');
+    expect(jufia?.tanggalLahir).toBe('2008-09-05');
+
+    const namiyatur = emptyPlan.toSave.find((s) => s.nama === 'Namiyatur Rahma');
+    expect(namiyatur?.nis).toBe('786190528');
+    expect(namiyatur?.noHpOrangTua).toBe('085923970448');
+
+    const aisyah = emptyPlan.toSave.find((s) => s.nis === '786190386');
+    expect(aisyah?.anakKe).toBe('1');
+    expect(aisyah?.namaIbu).toBe('Siti Munawaroh');
+
+    // Idempotent second run
+    const secondPlan = planMahadAlyImport(emptyPlan.toSave, settings, 'admin');
+    expect(secondPlan.toSave).toEqual([]);
+    expect(secondPlan.createCount).toBe(0);
+    expect(secondPlan.updateCount).toBe(0);
+
+    // Updates missing biodata without overwriting existing grades
+    const existingWithGrades = {
+      ...student,
+      id: 'existing-jufia',
+      nis: '786190529',
+      nama: 'Jufia Armadita',
+      kelas: MAHAD_ALY_CLASS,
+      gender: '' as const,
+      alamat: '',
+      noHpOrangTua: '',
+      grades: { 1: 91.25 },
+      catatan: 'Pertahankan prestasinya',
+    };
+    const mergePlan = planMahadAlyImport([existingWithGrades], settings, 'admin');
+    expect(mergePlan.createCount).toBe(3);
+    expect(mergePlan.updateCount).toBe(1);
+    const updatedJufia = mergePlan.toSave.find((s) => s.id === 'existing-jufia');
+    expect(updatedJufia?.gender).toBe('P');
+    expect(updatedJufia?.alamat).toBe('Kampung Baru, Pematang Sawah, Tanggamus');
+    expect(updatedJufia?.noHpOrangTua).toBe('085279718622');
+    expect(updatedJufia?.grades).toEqual({ 1: 91.25 });
+    expect(updatedJufia?.catatan).toBe('Pertahankan prestasinya');
+  });
+});
+
+describe('Kubro Awal Putra additional students preset import', () => {
+  it('creates 9 male students with accurate biodata, is idempotent, and preserves existing grades', () => {
+    expect(KUBRO_AWAL_PUTRA_NEW_BIODATA).toHaveLength(9);
+
+    const emptyPlan = planKubroAwalPutraImport([], settings, 'admin');
+    expect(emptyPlan.createCount).toBe(9);
+    expect(emptyPlan.updateCount).toBe(0);
+    expect(
+      emptyPlan.toSave.every(
+        (s) => s.kelas === KUBRO_AWAL_PUTRA_CLASS && s.gender === 'L',
+      ),
+    ).toBe(true);
+
+    const rakha = emptyPlan.toSave.find((s) => s.nis === '786190075');
+    expect(rakha?.nama).toBe('Muhammad Rakha Suryaputra');
+    expect(rakha?.tanggalLahir).toBe('2012-06-12');
+    expect(rakha?.namaAyah).toBe('Girry Suryadi');
+
+    const keane = emptyPlan.toSave.find((s) => s.nis === '786190421');
+    expect(keane?.pekerjaanIbu).toBe('Pedagang');
+    expect(keane?.alamat).toBe('Bumi Ratu Nuban, Lampung Tengah');
+
+    const aldi = emptyPlan.toSave.find((s) => s.nis === '786190523');
+    expect(aldi?.tanggalLahir).toBe('2012-05-07');
+    expect(aldi?.pekerjaanAyah).toBe('Swasta');
+
+    // Idempotent second run
+    const secondPlan = planKubroAwalPutraImport(emptyPlan.toSave, settings, 'admin');
+    expect(secondPlan.toSave).toEqual([]);
+    expect(secondPlan.createCount).toBe(0);
+    expect(secondPlan.updateCount).toBe(0);
+
+    // Updates missing biodata without overwriting existing grades
+    const existingWithGrades = {
+      ...student,
+      id: 'existing-rakha',
+      nis: '786190075',
+      nama: 'Muhammad Rakha Suryaputra',
+      kelas: KUBRO_AWAL_PUTRA_CLASS,
+      gender: '' as const,
+      alamat: '',
+      grades: { 1: 88.5 },
+      catatan: 'Tetap semangat belajar',
+    };
+    const mergePlan = planKubroAwalPutraImport([existingWithGrades], settings, 'admin');
+    expect(mergePlan.createCount).toBe(8);
+    expect(mergePlan.updateCount).toBe(1);
+    const updatedRakha = mergePlan.toSave.find((s) => s.id === 'existing-rakha');
+    expect(updatedRakha?.gender).toBe('L');
+    expect(updatedRakha?.alamat).toBe('Tanjung Senang, Bandar Lampung');
+    expect(updatedRakha?.grades).toEqual({ 1: 88.5 });
+    expect(updatedRakha?.catatan).toBe('Tetap semangat belajar');
+  });
+});
+
+describe("Ma'had Aly grades preset import", () => {
+  const maSubjects = [
+    { id: 101, nameId: "Al-Qur'an Bil Ghoib", nameAr: '', kkm: 70, category: 'B' as const },
+    { id: 102, nameId: "Al-Qur'an Bin Nadzor", nameAr: '', kkm: 70, category: 'B' as const },
+    { id: 103, nameId: "Imla'", nameAr: '', kkm: 70, category: 'C' as const },
+    { id: 104, nameId: 'Aqidah', nameAr: '', kkm: 70, category: 'A' as const },
+    { id: 105, nameId: 'Hadist', nameAr: '', kkm: 70, category: 'A' as const },
+    { id: 106, nameId: 'Fiqih', nameAr: '', kkm: 70, category: 'A' as const },
+    { id: 107, nameId: 'Tartil', nameAr: '', kkm: 70, category: 'B' as const },
+    { id: 108, nameId: 'Tajwid Bin Nadzor', nameAr: '', kkm: 70, category: 'B' as const },
+  ];
+  const maMappings = maSubjects.map((s) => ({ kelas: MAHAD_ALY_CLASS, subjectId: s.id }));
+
+  it('imports all 33 Ma\'had Aly students, resolves custom subjects, preserves biodata, and is idempotent', () => {
+    expect(MAHAD_ALY_GRADES_DATA).toHaveLength(33);
+
+    const emptyPlan = planMahadAlyGradesImport([], maSubjects, maMappings, settings, 'admin');
+    expect(emptyPlan.missingSubjects).toEqual([]);
+    expect(emptyPlan.createCount).toBe(33);
+    expect(emptyPlan.updateCount).toBe(0);
+
+    const yusuf = emptyPlan.toSave.find((s) => s.nis === '786190047');
+    expect(yusuf?.alpa).toBe(4);
+    expect(yusuf?.kerajinan).toBe('B');
+    expect(yusuf?.grades[104]).toBe(82.67);
+
+    const khofifa = emptyPlan.toSave.find((s) => s.nis === '786190104');
+    expect(khofifa?.grades[101]).toBe(73.7);
+    expect(khofifa?.grades[104]).toBe(91.91);
+    expect(khofifa?.grades[106]).toBe(80.24);
+
+    // Idempotent second run
+    const secondPlan = planMahadAlyGradesImport(
+      emptyPlan.toSave,
+      maSubjects,
+      maMappings,
+      settings,
+      'admin',
+    );
+    expect(secondPlan.toSave).toEqual([]);
+
+    // Merges into existing biodata student without overwriting name, gender, or phone
+    const existingJufia = {
+      ...student,
+      id: 'existing-jufia',
+      nis: '786190529',
+      nama: 'Jufia Armadita',
+      kelas: MAHAD_ALY_CLASS,
+      gender: 'P' as const,
+      noHpOrangTua: '085279718622',
+      grades: { 999: 88 },
+    };
+    const mergedPlan = planMahadAlyGradesImport(
+      [existingJufia],
+      maSubjects,
+      maMappings,
+      settings,
+      'admin',
+    );
+    expect(mergedPlan.createCount).toBe(32);
+    expect(mergedPlan.updateCount).toBe(1);
+    const updatedJufia = mergedPlan.toSave.find((s) => s.id === 'existing-jufia');
+    expect(updatedJufia?.gender).toBe('P');
+    expect(updatedJufia?.noHpOrangTua).toBe('085279718622');
+    expect(updatedJufia?.grades[999]).toBe(88);
+    expect(updatedJufia?.grades[104]).toBe(84.42);
+    expect(updatedJufia?.alpa).toBe(14);
+  });
+
+  it('auto-creates and maps missing Ma\'had Aly subjects when not configured yet, then becomes idempotent', () => {
+    const plan = planMahadAlyGradesImport([], [], [], settings, 'admin');
+    expect(plan.subjectsToCreate).toHaveLength(8);
+    expect(plan.mappingsToAdd).toHaveLength(8);
+    expect(plan.missingSubjects).toContain('Aqidah');
+    expect(plan.missingSubjects).toContain('Hadist');
+
+    // All 33 students already receive grades mapped to the planned subject IDs
+    const anisatur = plan.toSave.find((s) => s.nis === '786190099');
+    expect(anisatur?.grades[plan.resolvedSubjectIds.aqidah]).toBe(85.2);
+    expect(anisatur?.grades[plan.resolvedSubjectIds.hadist]).toBe(78.54);
+    expect(anisatur?.grades[plan.resolvedSubjectIds.fiqih]).toBe(71.87);
+
+    // Once created & mapped, second run is completely clean
+    const nextMappings = plan.mappingsToAdd.map((subjectId) => ({
+      kelas: MAHAD_ALY_CLASS,
+      subjectId,
+    }));
+    const secondPlan = planMahadAlyGradesImport(
+      plan.toSave,
+      plan.subjectsToCreate,
+      nextMappings,
+      settings,
+      'admin',
+    );
+    expect(secondPlan.subjectsToCreate).toEqual([]);
+    expect(secondPlan.mappingsToAdd).toEqual([]);
+    expect(secondPlan.toSave).toEqual([]);
+  });
+});
+
+describe('expand leading M. / M abbreviations to Muhammad', () => {
+  it('expands leading M and M. while leaving Mohammad and Maulana untouched', () => {
+    expect(formatStudentName('M. Arya Hansa')).toBe('Muhammad Arya Hansa');
+    expect(formatStudentName('m husain al hurr')).toBe('Muhammad Husain Al Hurr');
+    expect(formatStudentName('Mohammad Santoso')).toBe('Mohammad Santoso');
+    expect(formatStudentName('Maulana Hasby Aljabar')).toBe('Maulana Hasby Aljabar');
+
+    const abbreviated = {
+      ...student,
+      id: 'm-1',
+      nama: 'M. Tata Virandi',
+      grades: { 1: 90 },
+    };
+    const fullMohammad = {
+      ...student,
+      id: 'm-2',
+      nama: 'Mohammad Santoso',
+    };
+    const updates = planExpandMuhammadNames([abbreviated, fullMohammad], settings);
+    expect(updates).toHaveLength(1);
+    expect(updates[0].id).toBe('m-1');
+    expect(updates[0].nama).toBe('Muhammad Tata Virandi');
+    expect(updates[0].grades).toEqual({ 1: 90 });
+
+    // Idempotent once expanded
+    expect(planExpandMuhammadNames(updates, settings)).toEqual([]);
+  });
+});
+
+describe('Kubro Awal Putri additional students preset import', () => {
+  it('creates 14 female students with accurate biodata, is idempotent, and preserves existing grades', () => {
+    expect(KUBRO_AWAL_PUTRI_NEW_BIODATA).toHaveLength(14);
+
+    const emptyPlan = planKubroAwalPutriImport([], settings, 'admin');
+    expect(emptyPlan.createCount).toBe(14);
+    expect(emptyPlan.updateCount).toBe(0);
+    expect(
+      emptyPlan.toSave.every(
+        (s) => s.kelas === KUBRO_AWAL_PUTRI_CLASS && s.gender === 'P',
+      ),
+    ).toBe(true);
+
+    const adelia = emptyPlan.toSave.find((s) => s.nis === '786190430');
+    expect(adelia?.pekerjaanIbu).toBe('PNS');
+    expect(adelia?.tanggalLahir).toBe('2010-11-07');
+
+    const nabila = emptyPlan.toSave.find((s) => s.nis === '786190471');
+    expect(nabila?.namaAyah).toBe('Muhammad Rofiq');
+    expect(nabila?.pekerjaanAyah).toBe('BUMN');
+
+    const reisya = emptyPlan.toSave.find((s) => s.nis === '786190410');
+    expect(reisya?.tanggalLahir).toBe('2010-10-15');
+    expect(reisya?.alamat).toBe('Ambarawa, Pringsewu');
+
+    // Idempotent second run
+    const secondPlan = planKubroAwalPutriImport(emptyPlan.toSave, settings, 'admin');
+    expect(secondPlan.toSave).toEqual([]);
+    expect(secondPlan.createCount).toBe(0);
+    expect(secondPlan.updateCount).toBe(0);
+
+    // Updates missing biodata without overwriting existing grades
+    const existingWithGrades = {
+      ...student,
+      id: 'existing-adelia',
+      nis: '786190430',
+      nama: 'Adelia Aileenisa',
+      kelas: KUBRO_AWAL_PUTRI_CLASS,
+      gender: '' as const,
+      alamat: '',
+      grades: { 1: 89.25 },
+      catatan: 'Rajin belajar',
+    };
+    const mergePlan = planKubroAwalPutriImport([existingWithGrades], settings, 'admin');
+    expect(mergePlan.createCount).toBe(13);
+    expect(mergePlan.updateCount).toBe(1);
+    const updatedAdelia = mergePlan.toSave.find((s) => s.id === 'existing-adelia');
+    expect(updatedAdelia?.gender).toBe('P');
+    expect(updatedAdelia?.alamat).toBe('Kota Agung, Tanggamus');
+    expect(updatedAdelia?.grades).toEqual({ 1: 89.25 });
+    expect(updatedAdelia?.catatan).toBe('Rajin belajar');
+  });
+});
+
+describe('Sughro Awal Putra special 3-student grade recovery preset', () => {
+  const sapSubjects = [
+    { id: 1, nameId: 'Fiqih', nameAr: 'الفقه', kkm: 70, category: 'A' as const },
+    { id: 2, nameId: 'Tauhid', nameAr: 'التوحيد', kkm: 70, category: 'A' as const },
+    { id: 3, nameId: 'Nahwu', nameAr: 'النحو', kkm: 70, category: 'A' as const },
+    { id: 4, nameId: 'Tajwid', nameAr: 'تجويد', kkm: 70, category: 'A' as const },
+    { id: 5, nameId: 'Akhlak', nameAr: 'الأخلاق', kkm: 70, category: 'A' as const },
+    { id: 6, nameId: 'Tarikh', nameAr: 'التاريخ', kkm: 70, category: 'A' as const },
+    { id: 7, nameId: "Al-Qur'an Bil Ghoib", nameAr: 'القرآن بالغيب', kkm: 70, category: 'B' as const },
+    { id: 8, nameId: "Al-Qur'an Bin Nadzor", nameAr: 'القرآن بالنظر', kkm: 70, category: 'B' as const },
+    { id: 9, nameId: 'Tartil', nameAr: 'ترتيل', kkm: 70, category: 'B' as const },
+    { id: 10, nameId: 'Tajwid Bin Nadzor', nameAr: 'التجويد بالنظر', kkm: 70, category: 'B' as const },
+    { id: 11, nameId: "Imla'", nameAr: 'إملاء', kkm: 70, category: 'C' as const },
+  ];
+  const sapMappings = sapSubjects.map((subj) => ({
+    kelas: 'Sughro Awal Putra',
+    subjectId: subj.id,
+  }));
+
+  it('updates Alvaro Daffa, Khoirul Rahman, and Al Gibran Ghaisan P without touching Muhammad Uwais Al-Qorny or El Gibran Ahmad', () => {
+    expect(SUGHRO_AWAL_PUTRA_SPECIAL_GRADES).toHaveLength(3);
+
+    const existing = [
+      {
+        ...student,
+        id: 'existing-uwais',
+        nis: '786190475',
+        nama: 'Muhammad Uwais Al-Qorny',
+        kelas: 'Sughro Awal Putra',
+        grades: { 3: 79.84 },
+        alpa: 1,
+        catatan: 'Catatan asli Uwais',
+      },
+      {
+        ...student,
+        id: 'existing-elgibran',
+        nis: '786190395',
+        nama: 'El Gibran Ahmad',
+        kelas: 'Sughro Awal Putra',
+        grades: { 3: 61 },
+        alpa: 8,
+        catatan: 'Catatan asli El Gibran',
+      },
+      {
+        ...student,
+        id: 'existing-alvaro',
+        nis: '786190473',
+        nama: 'Alvaro Daffa Pradipta',
+        kelas: 'Sughro Awal Putra',
+        alamat: 'Sukoharjo 3',
+        fotoUrl: 'https://example.com/alvaro.jpg',
+        catatan: 'Catatan asli Alvaro',
+        grades: {},
+      },
+      {
+        ...student,
+        id: 'existing-khoirul',
+        nis: '786190486',
+        nama: 'Khoirul Rahman',
+        kelas: 'Sughro Awal Putra',
+        alamat: 'Wonosobo, Way Liwo, Tanggamus',
+        catatan: 'Catatan asli Khoirul',
+        grades: {},
+      },
+      {
+        ...student,
+        id: 'existing-algibran',
+        nis: '786190485',
+        nama: 'Al Gibran Ghaisan P',
+        kelas: 'Sughro Awal Putra',
+        alamat: 'Krui, Pesisir Barat',
+        catatan: 'Catatan asli Al Gibran',
+        grades: {},
+      },
+    ];
+
+    const plan = planSughroAwalPutraSpecialGradesImport(
+      existing,
+      sapSubjects,
+      sapMappings,
+      settings,
+      'admin',
+    );
+    expect(plan.missingSubjects).toEqual([]);
+    expect(plan.createCount).toBe(0);
+    expect(plan.updateCount).toBe(3);
+    expect(plan.toSave.map((s) => s.id)).toEqual([
+      'existing-alvaro',
+      'existing-khoirul',
+      'existing-algibran',
+    ]);
+
+    const alvaro = plan.toSave.find((s) => s.id === 'existing-alvaro')!;
+    expect(alvaro.nis).toBe('786190473');
+    expect(alvaro.grades).toEqual({
+      3: 64.17,
+      2: 80.17,
+      7: 80,
+      8: 70,
+      11: 20,
+      1: 85.84,
+      4: 76.5,
+      6: 76.5,
+      5: 78.17,
+      9: 65,
+      10: 70,
+    });
+    expect(alvaro.alpa).toBe(11);
+    expect(alvaro.alamat).toBe('Sukoharjo 3');
+    expect(alvaro.fotoUrl).toBe('https://example.com/alvaro.jpg');
+    expect(alvaro.catatan).toBe('Catatan asli Alvaro');
+
+    const khoirul = plan.toSave.find((s) => s.id === 'existing-khoirul')!;
+    expect(khoirul.nis).toBe('786190486');
+    expect(khoirul.grades[3]).toBe(68.33);
+    expect(khoirul.grades[1]).toBe(88.33);
+    expect(khoirul.grades[11]).toBe(67);
+    expect(khoirul.alpa).toBe(10);
+
+    const alGibran = plan.toSave.find((s) => s.id === 'existing-algibran')!;
+    expect(alGibran.nis).toBe('786190485');
+    expect(alGibran.grades[3]).toBe(60.17);
+    expect(alGibran.grades[9]).toBe(90);
+    expect(alGibran.grades[10]).toBe(80);
+    expect(alGibran.alpa).toBe(13);
+
+    // Idempotent second run
+    const afterMerge = existing.map(
+      (st) => plan.toSave.find((u) => u.id === st.id) || st,
+    );
+    const secondPlan = planSughroAwalPutraSpecialGradesImport(
+      afterMerge,
+      sapSubjects,
+      sapMappings,
+      settings,
+      'admin',
+    );
+    expect(secondPlan.toSave).toEqual([]);
+    expect(secondPlan.createCount).toBe(0);
+    expect(secondPlan.updateCount).toBe(0);
+  });
+
+  it('also matches Excel typo name aliases when NIS is missing', () => {
+    const existing = [
+      {
+        ...student,
+        id: 'alias-alvaro',
+        nis: '',
+        nama: 'Al Varo Dafa Pradipta',
+        kelas: 'Sughro Awal Putra',
+        grades: {},
+      },
+      {
+        ...student,
+        id: 'alias-algibran',
+        nis: '',
+        nama: 'AL-Gibran Gaisan',
+        kelas: 'Sughro Awal Putra',
+        grades: {},
+      },
+    ];
+    const plan = planSughroAwalPutraSpecialGradesImport(
+      existing,
+      sapSubjects,
+      sapMappings,
+      settings,
+      'admin',
+    );
+    expect(plan.updateCount).toBe(2);
+    expect(plan.createCount).toBe(1); // Khoirul Rahman
+    expect(plan.toSave.find((s) => s.id === 'alias-alvaro')?.nis).toBe('786190473');
+    expect(plan.toSave.find((s) => s.id === 'alias-algibran')?.nis).toBe('786190485');
+  });
+});
+
+describe('Sughro Tsani Putri 37-student grades preset', () => {
+  it('auto-creates Risalatul Mahid, swaps out Tarikh, imports all 37 students, preserves existing biodata/notes, and is idempotent', () => {
+    expect(SUGHRO_TSANI_PUTRI_GRADES_DATA).toHaveLength(37);
+
+    const baseSubjects = [
+      { id: 1, nameId: 'Fiqih', nameAr: 'المبادئ الفقهية', kkm: 70, category: 'A' as const },
+      { id: 2, nameId: 'Tauhid', nameAr: 'عقيدة العوام', kkm: 70, category: 'A' as const },
+      { id: 3, nameId: 'Nahwu', nameAr: 'الجرومية', kkm: 70, category: 'A' as const },
+      { id: 4, nameId: 'Tajwid (Tertulis)', nameAr: 'هداية الصبيان', kkm: 70, category: 'A' as const },
+      { id: 5, nameId: 'Akhlak', nameAr: 'ألا لا', kkm: 70, category: 'A' as const },
+      { id: 6, nameId: 'Tarikh', nameAr: 'خلاصة نور اليقين', kkm: 70, category: 'A' as const },
+      { id: 7, nameId: 'Al-Quran Bil Ghoib', nameAr: 'القرآن بالغيب', kkm: 70, category: 'B' as const },
+      { id: 8, nameId: "Al-Qur'an Binadzor", nameAr: 'القرآن بالنظر', kkm: 70, category: 'B' as const },
+      { id: 9, nameId: "Tartilul Qur'an", nameAr: 'ترتيل القرآن', kkm: 70, category: 'B' as const },
+      { id: 10, nameId: 'Tajwid (Praktek)', nameAr: 'تجويد', kkm: 70, category: 'B' as const },
+      { id: 11, nameId: "Metode Imla'", nameAr: 'إملاء', kkm: 70, category: 'C' as const },
+    ];
+    const baseMappings = [
+      { kelas: SUGHRO_TSANI_PUTRI_CLASS, subjectId: 1 },
+      { kelas: SUGHRO_TSANI_PUTRI_CLASS, subjectId: 6 },
+    ];
+
+    const existingAnis = {
+      ...student,
+      id: 'existing-anis',
+      nis: '786190281',
+      nama: 'Anis Nabilatul Ulfah',
+      kelas: SUGHRO_TSANI_PUTRI_CLASS,
+      alamat: 'Pringsewu',
+      fotoUrl: 'https://example.com/anis.jpg',
+      catatan: 'Catatan asli Anis',
+      grades: {},
+    };
+
+    const plan = planSughroTsaniPutriGradesImport(
+      [existingAnis],
+      baseSubjects,
+      baseMappings,
+      settings,
+      'admin',
+    );
+    expect(plan.subjectsToCreate.map((s) => s.nameId)).toEqual(['Risalatul Mahid']);
+    expect(plan.tarikhIdsToRemove).toEqual([6]);
+    expect(plan.mappingsToAdd).toHaveLength(10); // all except Fiqih (id: 1) which is already mapped
+    expect(plan.createCount).toBe(36);
+    expect(plan.updateCount).toBe(1);
+
+    const updatedAnis = plan.toSave.find((s) => s.id === 'existing-anis')!;
+    expect(updatedAnis.alamat).toBe('Pringsewu');
+    expect(updatedAnis.fotoUrl).toBe('https://example.com/anis.jpg');
+    expect(updatedAnis.catatan).toBe('Catatan asli Anis');
+    expect(updatedAnis.alpa).toBe(63);
+    expect(updatedAnis.grades[plan.resolvedSubjectIds.tajwid]).toBe(62.46);
+    expect(updatedAnis.grades[plan.resolvedSubjectIds.risalatulMahid]).toBe(61.79);
+    expect(updatedAnis.grades[plan.resolvedSubjectIds.fiqih]).toBe(66.43);
+
+    const mirani = plan.toSave.find((s) => s.nis === '786190296')!;
+    expect(mirani.nama).toBe('Mirani Aprilia');
+    expect(mirani.grades[plan.resolvedSubjectIds.fiqih]).toBe(91.37);
+    expect(mirani.alpa).toBe(29);
+    expect(mirani.akhlaq).toBe('A');
+
+    // Idempotent second run once subjects & mappings are applied
+    const nextSubjects = [...baseSubjects, ...plan.subjectsToCreate];
+    const nextMappings = [
+      ...baseMappings.filter((m) => m.subjectId !== 6),
+      ...plan.mappingsToAdd.map((subjectId) => ({
+        kelas: SUGHRO_TSANI_PUTRI_CLASS,
+        subjectId,
+      })),
+    ];
+    const secondPlan = planSughroTsaniPutriGradesImport(
+      plan.toSave,
+      nextSubjects,
+      nextMappings,
+      settings,
+      'admin',
+    );
+    expect(secondPlan.subjectsToCreate).toEqual([]);
+    expect(secondPlan.mappingsToAdd).toEqual([]);
+    expect(secondPlan.tarikhIdsToRemove).toEqual([]);
+    expect(secondPlan.toSave).toEqual([]);
   });
 });

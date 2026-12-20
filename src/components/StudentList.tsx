@@ -12,6 +12,7 @@ import {
   isMahadAlyClass,
   PENDING_DEMOTION_REQUESTS,
   planBiodataFixes,
+  planExpandMuhammadNames,
   planStudentClassTransfers,
   promoteAllStudents,
   stripListPrefix,
@@ -33,6 +34,32 @@ import {
   planSughroAwalPutriImport,
   SUGHRO_AWAL_PUTRI_BIODATA,
 } from '../utils/presetSughroAwalPutri';
+import {
+  MAHAD_ALY_NEW_BIODATA,
+  planMahadAlyImport,
+} from '../utils/presetMahadAly';
+import {
+  KUBRO_AWAL_PUTRA_NEW_BIODATA,
+  planKubroAwalPutraImport,
+} from '../utils/presetKubroAwalPutra';
+import {
+  MAHAD_ALY_GRADES_DATA,
+  planMahadAlyGradesImport,
+} from '../utils/presetMahadAlyGrades';
+import { MAHAD_ALY_CLASS } from '../utils/presetMahadAly';
+import {
+  KUBRO_AWAL_PUTRI_NEW_BIODATA,
+  planKubroAwalPutriImport,
+} from '../utils/presetKubroAwalPutri';
+import {
+  planSughroAwalPutraSpecialGradesImport,
+  SUGHRO_AWAL_PUTRA_SPECIAL_GRADES,
+} from '../utils/presetSughroAwalPutraGrades';
+import {
+  planSughroTsaniPutriGradesImport,
+  SUGHRO_TSANI_PUTRI_CLASS,
+  SUGHRO_TSANI_PUTRI_GRADES_DATA,
+} from '../utils/presetSughroTsaniPutriGrades';
 const defaultLogo = "/logo.svg";
 
 interface StudentListProps {
@@ -54,6 +81,9 @@ interface StudentListProps {
   onPrintMultipleStudents?: (studentIds: string[]) => void;
   onDeleteClassStudents?: (kelas: string) => void;
   onUpdateSettings?: (nextSettings: SystemSettings) => Promise<void>;
+  onSaveSubject?: (subject: Subject) => Promise<void>;
+  onAddClassSubject?: (kelas: string, subjectId: number) => Promise<void>;
+  onRemoveClassSubject?: (kelas: string, subjectId: number) => Promise<void>;
   autoOpenPromo?: boolean;
   onPromoModalOpened?: () => void;
 }
@@ -77,6 +107,9 @@ export default function StudentList({
   onPrintMultipleStudents,
   onDeleteClassStudents,
   onUpdateSettings,
+  onSaveSubject,
+  onAddClassSubject,
+  onRemoveClassSubject,
   autoOpenPromo = false,
   onPromoModalOpened,
 }: StudentListProps) {
@@ -1411,6 +1444,52 @@ export default function StudentList({
 
       {userRole === 'admin' && (() => {
         if (!onBulkSaveStudents) return null;
+        const expandedUpdates = planExpandMuhammadNames(students, {
+          tahunAjaran: activeTahunAjaran,
+          semester: activeSemester,
+        });
+        if (expandedUpdates.length === 0) return null;
+        return (
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-amber-950 space-y-0.5">
+              <p className="font-extrabold">
+                Ditemukan {expandedUpdates.length} nama santri dengan singkatan &ldquo;M.&rdquo; / &ldquo;M&rdquo;
+              </p>
+              <p className="text-amber-800">
+                Ubah otomatis awalan <strong>M.</strong> menjadi <strong>Muhammad</strong> (contoh: {expandedUpdates.slice(0, 3).map((s) => s.nama).join(', ')}{expandedUpdates.length > 3 ? ', dll.' : ''}) tanpa mengubah nilai, biodata, atau foto.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  await onBulkSaveStudents(expandedUpdates);
+                  setBannerSuccess(
+                    `${expandedUpdates.length} nama santri berhasil diperbarui menjadi Muhammad.`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Gagal memperbarui singkatan nama santri.',
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : 'Ubah M. → Muhammad'}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        if (!onBulkSaveStudents) return null;
         const sapPlan = planSughroAwalPutraImport(
           students,
           { tahunAjaran: activeTahunAjaran, semester: activeSemester },
@@ -1504,6 +1583,386 @@ export default function StudentList({
               className="shrink-0 bg-rose-700 hover:bg-rose-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
             >
               {isMovingStudents ? 'Menyimpan...' : 'Masukkan Data Sughro Awal Putri'}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        if (!onBulkSaveStudents) return null;
+        const maPlan = planMahadAlyImport(
+          students,
+          { tahunAjaran: activeTahunAjaran, semester: activeSemester },
+          currentUser?.username || 'admin',
+        );
+        if (maPlan.toSave.length === 0) return null;
+        const parts: string[] = [];
+        if (maPlan.createCount > 0) parts.push(`${maPlan.createCount} santri baru`);
+        if (maPlan.updateCount > 0) parts.push(`${maPlan.updateCount} pembaruan biodata`);
+        return (
+          <div className="p-4 bg-teal-50 border border-teal-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-teal-950 space-y-0.5">
+              <p className="font-extrabold">
+                Tambahan santri baru Ma&apos;had Aly siap dimasukkan ({parts.join(' & ')})
+              </p>
+              <p className="text-teal-800">
+                Memasukkan dan melengkapi biodata {MAHAD_ALY_NEW_BIODATA.length} santri baru kelas <strong>Ma&apos;had Aly</strong> (hal. 1–8 PDF) untuk periode <strong>{activeTahunAjaran} ({activeSemester})</strong>. Halaman 9–100 (46 data Sughro Awal Putra) dilewati agar tidak duplikat. Nilai, kehadiran, catatan, dan foto santri yang sudah ada tetap aman.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  await onBulkSaveStudents(maPlan.toSave);
+                  setBannerSuccess(
+                    `Data tambahan Ma'had Aly berhasil disimpan (${parts.join(' & ')}).`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : "Gagal memasukkan data tambahan Ma'had Aly.",
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : "Masukkan Santri Baru Ma'had Aly"}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        if (!onBulkSaveStudents) return null;
+        const kapPlan = planKubroAwalPutraImport(
+          students,
+          { tahunAjaran: activeTahunAjaran, semester: activeSemester },
+          currentUser?.username || 'admin',
+        );
+        if (kapPlan.toSave.length === 0) return null;
+        const parts: string[] = [];
+        if (kapPlan.createCount > 0) parts.push(`${kapPlan.createCount} santri baru`);
+        if (kapPlan.updateCount > 0) parts.push(`${kapPlan.updateCount} pembaruan biodata`);
+        return (
+          <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-sky-950 space-y-0.5">
+              <p className="font-extrabold">
+                Tambahan data Kubro Awal Putra siap dimasukkan ({parts.join(' & ')})
+              </p>
+              <p className="text-sky-800">
+                Memasukkan dan melengkapi biodata {KUBRO_AWAL_PUTRA_NEW_BIODATA.length} santri kelas <strong>Kubro Awal Putra</strong> untuk periode <strong>{activeTahunAjaran} ({activeSemester})</strong>. Nilai, kehadiran, catatan, dan foto santri yang sudah ada tetap aman.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  await onBulkSaveStudents(kapPlan.toSave);
+                  setBannerSuccess(
+                    `Data tambahan Kubro Awal Putra berhasil disimpan (${parts.join(' & ')}).`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Gagal memasukkan data tambahan Kubro Awal Putra.',
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-sky-700 hover:bg-sky-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : 'Masukkan Data Kubro Awal Putra'}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        if (!onBulkSaveStudents) return null;
+        const kapuPlan = planKubroAwalPutriImport(
+          students,
+          { tahunAjaran: activeTahunAjaran, semester: activeSemester },
+          currentUser?.username || 'admin',
+        );
+        if (kapuPlan.toSave.length === 0) return null;
+        const parts: string[] = [];
+        if (kapuPlan.createCount > 0) parts.push(`${kapuPlan.createCount} santri baru`);
+        if (kapuPlan.updateCount > 0) parts.push(`${kapuPlan.updateCount} pembaruan biodata`);
+        return (
+          <div className="p-4 bg-fuchsia-50 border border-fuchsia-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-fuchsia-950 space-y-0.5">
+              <p className="font-extrabold">
+                Tambahan data Kubro Awal Putri siap dimasukkan ({parts.join(' & ')})
+              </p>
+              <p className="text-fuchsia-800">
+                Memasukkan dan melengkapi biodata {KUBRO_AWAL_PUTRI_NEW_BIODATA.length} santri kelas <strong>Kubro Awal Putri</strong> untuk periode <strong>{activeTahunAjaran} ({activeSemester})</strong>. Nilai, kehadiran, catatan, dan foto santri yang sudah ada tetap aman.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  await onBulkSaveStudents(kapuPlan.toSave);
+                  setBannerSuccess(
+                    `Data tambahan Kubro Awal Putri berhasil disimpan (${parts.join(' & ')}).`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Gagal memasukkan data tambahan Kubro Awal Putri.',
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-fuchsia-700 hover:bg-fuchsia-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : 'Masukkan Data Kubro Awal Putri'}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        if (!onBulkSaveStudents) return null;
+        const maGradesPlan = planMahadAlyGradesImport(
+          students,
+          subjects,
+          classSubjects,
+          { tahunAjaran: activeTahunAjaran, semester: activeSemester },
+          currentUser?.username || 'admin',
+        );
+        const needsSubjectSetup =
+          maGradesPlan.subjectsToCreate.length > 0 ||
+          maGradesPlan.mappingsToAdd.length > 0;
+        if (maGradesPlan.toSave.length === 0 && !needsSubjectSetup) return null;
+        const parts: string[] = [];
+        if (maGradesPlan.subjectsToCreate.length > 0) {
+          parts.push(`${maGradesPlan.subjectsToCreate.length} mapel baru`);
+        }
+        if (maGradesPlan.mappingsToAdd.length > 0) {
+          parts.push(`${maGradesPlan.mappingsToAdd.length} pemetaan mapel`);
+        }
+        if (maGradesPlan.createCount > 0) {
+          parts.push(`${maGradesPlan.createCount} santri baru`);
+        }
+        if (maGradesPlan.updateCount > 0) {
+          parts.push(`${maGradesPlan.updateCount} pembaruan nilai`);
+        }
+        return (
+          <div className="p-4 bg-violet-50 border border-violet-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-violet-950 space-y-0.5">
+              <p className="font-extrabold">
+                Mapel &amp; nilai Ma&apos;had Aly siap diterapkan ({parts.join(' & ')})
+              </p>
+              <p className="text-violet-800">
+                Melengkapi 8 mapel wajib kelas <strong>Ma&apos;had Aly</strong> (Aqidah, Hadist, Fiqih, Al-Qur&apos;an Bil Ghoib, Al-Qur&apos;an Bin Nadzor, Tartil, Tajwid Bin Nadzor, Imla&apos;) beserta nilai, absensi, kepribadian, dan catatan untuk {MAHAD_ALY_GRADES_DATA.length} santri periode <strong>{activeTahunAjaran} ({activeSemester})</strong>. Biodata dan foto santri yang sudah ada tetap aman.
+              </p>
+              {maGradesPlan.subjectsToCreate.length > 0 && (
+                <p className="text-violet-900 font-semibold">
+                  Akan ditambahkan otomatis ke Data Mapel: {maGradesPlan.subjectsToCreate.map((s) => s.nameId).join(', ')}.
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  if (onSaveSubject) {
+                    for (const subj of maGradesPlan.subjectsToCreate) {
+                      await onSaveSubject(subj);
+                    }
+                  }
+                  if (onAddClassSubject) {
+                    for (const subjectId of maGradesPlan.mappingsToAdd) {
+                      await onAddClassSubject(MAHAD_ALY_CLASS, subjectId);
+                    }
+                  }
+                  if (maGradesPlan.toSave.length > 0) {
+                    await onBulkSaveStudents(maGradesPlan.toSave);
+                  }
+                  setBannerSuccess(
+                    `Mapel dan nilai Ma'had Aly berhasil disimpan (${parts.join(' & ')}).`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : "Gagal menyimpan mapel dan nilai Ma'had Aly.",
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-violet-700 hover:bg-violet-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : "Terapkan Mapel & Nilai Ma'had Aly"}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        if (!onBulkSaveStudents) return null;
+        const sapSpecialPlan = planSughroAwalPutraSpecialGradesImport(
+          students,
+          subjects,
+          classSubjects,
+          { tahunAjaran: activeTahunAjaran, semester: activeSemester },
+          currentUser?.username || 'admin',
+        );
+        if (sapSpecialPlan.toSave.length === 0) return null;
+        const parts: string[] = [];
+        if (sapSpecialPlan.createCount > 0) {
+          parts.push(`${sapSpecialPlan.createCount} santri baru`);
+        }
+        if (sapSpecialPlan.updateCount > 0) {
+          parts.push(`${sapSpecialPlan.updateCount} pembaruan nilai`);
+        }
+        return (
+          <div className="p-4 bg-orange-50 border border-orange-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-orange-950 space-y-0.5">
+              <p className="font-extrabold">
+                Tambahan nilai khusus Sughro Awal Putra siap diterapkan ({parts.join(' & ')})
+              </p>
+              <p className="text-orange-800">
+                Memasukkan 11 nilai mapel, absensi, dan kepribadian periode <strong>{activeTahunAjaran} ({activeSemester})</strong> untuk{' '}
+                <strong>{SUGHRO_AWAL_PUTRA_SPECIAL_GRADES.map((r) => r.nama).join(', ')}</strong> dengan koreksi NIS resmi agar tidak bentrok dengan santri lain. Biodata, foto, dan catatan yang sudah ada tetap aman.
+              </p>
+              {sapSpecialPlan.missingSubjects.length > 0 && (
+                <p className="text-orange-900 font-semibold">
+                  Catatan: mapel belum ditemukan ({sapSpecialPlan.missingSubjects.join(', ')}).
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  await onBulkSaveStudents(sapSpecialPlan.toSave);
+                  setBannerSuccess(
+                    `Nilai khusus 3 santri Sughro Awal Putra berhasil disimpan (${parts.join(' & ')}).`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Gagal menyimpan nilai khusus Sughro Awal Putra.',
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-orange-700 hover:bg-orange-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : 'Terapkan Nilai 3 Santri'}
+            </button>
+          </div>
+        );
+      })()}
+
+      {userRole === 'admin' && (() => {
+        if (!onBulkSaveStudents) return null;
+        const stpPlan = planSughroTsaniPutriGradesImport(
+          students,
+          subjects,
+          classSubjects,
+          { tahunAjaran: activeTahunAjaran, semester: activeSemester },
+          currentUser?.username || 'admin',
+        );
+        const needsSubjectSetup =
+          stpPlan.subjectsToCreate.length > 0 ||
+          stpPlan.mappingsToAdd.length > 0 ||
+          stpPlan.tarikhIdsToRemove.length > 0;
+        if (stpPlan.toSave.length === 0 && !needsSubjectSetup) return null;
+        const parts: string[] = [];
+        if (stpPlan.subjectsToCreate.length > 0) {
+          parts.push(`${stpPlan.subjectsToCreate.length} mapel baru`);
+        }
+        if (stpPlan.mappingsToAdd.length > 0) {
+          parts.push(`${stpPlan.mappingsToAdd.length} pemetaan mapel`);
+        }
+        if (stpPlan.tarikhIdsToRemove.length > 0) {
+          parts.push('ganti Tarikh → Risalatul Mahid');
+        }
+        if (stpPlan.createCount > 0) {
+          parts.push(`${stpPlan.createCount} santri baru`);
+        }
+        if (stpPlan.updateCount > 0) {
+          parts.push(`${stpPlan.updateCount} pembaruan nilai`);
+        }
+        return (
+          <div className="p-4 bg-cyan-50 border border-cyan-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-cyan-950 space-y-0.5">
+              <p className="font-extrabold">
+                Mapel &amp; nilai Sughro Tsani Putri siap diterapkan ({parts.join(' & ')})
+              </p>
+              <p className="text-cyan-800">
+                Melengkapi 11 mapel kelas <strong>Sughro Tsani Putri</strong> (termasuk mengganti Tarikh menjadi <strong>Risalatul Mahid</strong>) serta memasukkan nilai, absensi, dan kepribadian untuk {SUGHRO_TSANI_PUTRI_GRADES_DATA.length} santri periode <strong>{activeTahunAjaran} ({activeSemester})</strong>. Biodata, foto, dan catatan yang sudah ada tetap aman.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isMovingStudents}
+              onClick={async () => {
+                setIsMovingStudents(true);
+                setBannerError('');
+                try {
+                  if (onSaveSubject) {
+                    for (const subj of stpPlan.subjectsToCreate) {
+                      await onSaveSubject(subj);
+                    }
+                  }
+                  if (onRemoveClassSubject) {
+                    for (const tarikhId of stpPlan.tarikhIdsToRemove) {
+                      await onRemoveClassSubject(SUGHRO_TSANI_PUTRI_CLASS, tarikhId);
+                    }
+                  }
+                  if (onAddClassSubject) {
+                    for (const subjectId of stpPlan.mappingsToAdd) {
+                      await onAddClassSubject(SUGHRO_TSANI_PUTRI_CLASS, subjectId);
+                    }
+                  }
+                  if (stpPlan.toSave.length > 0) {
+                    await onBulkSaveStudents(stpPlan.toSave);
+                  }
+                  setBannerSuccess(
+                    `Mapel dan nilai Sughro Tsani Putri berhasil disimpan (${parts.join(' & ')}).`,
+                  );
+                } catch (err) {
+                  setBannerError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Gagal menyimpan mapel dan nilai Sughro Tsani Putri.',
+                  );
+                } finally {
+                  setIsMovingStudents(false);
+                }
+              }}
+              className="shrink-0 bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              {isMovingStudents ? 'Menyimpan...' : 'Terapkan Nilai Sughro Tsani Putri'}
             </button>
           </div>
         );

@@ -324,4 +324,82 @@ describe('Excel export & import (Nilai + Biodata Santri)', () => {
       grades: { 1: 92 },
     });
   });
+
+  it('matches Nilai:Risalatul Mahid without a space after the colon and truncates comma decimals to 2 digits', () => {
+    const wb = XLSX.utils.book_new();
+    const sheet = XLSX.utils.json_to_sheet([
+      {
+        NIS: '786190403',
+        'Nama Lengkap': 'Afiqa Afdila',
+        Kelas: 'Sughro Awal Putri',
+        'Nilai: Fiqih': '83,57',
+        'Nilai:Risalatul Mahid': '75,579',
+      },
+    ]);
+    XLSX.utils.book_append_sheet(wb, sheet, 'Nilai_Santri');
+
+    const parsed = parseStudentsExcel(wb, {
+      existingStudents: [],
+      subjects: [
+        ...sampleSubjects,
+        { id: 12, nameId: 'Risalatul Mahid', nameAr: 'رِسَالَةُ الْمَحِيْضِ', kkm: 70, category: 'A' },
+      ],
+      activeSemester: 'Ganjil',
+      activeTahunAjaran: '2026/2027',
+    });
+
+    expect(parsed.newCount).toBe(1);
+    expect(parsed.studentsToSave[0].grades).toEqual({
+      1: 83.57,
+      12: 75.57,
+    });
+  });
+
+  it('matches alias subject headers with apostrophes/spacing variants and ignores personality Akhlaq column', () => {
+    const wb = XLSX.utils.book_new();
+    const sheet = XLSX.utils.json_to_sheet([
+      {
+        NIS: '786190281',
+        'Nama Lengkap': 'Anis Nabilatul Ulfah',
+        Kelas: 'Sughro Tsani Putri',
+        "Nilai: Al-Qur'an Bil Ghoib": '65',
+        "Nilai: Al-Qur'an Bin Nadzor": '70',
+        "Nilai: Imla'": '90',
+        'Nilai: Tajwid': '62,\u00a046',
+        'Nilai: Akhlak': '72,79',
+        'Nilai: Tartil': '65',
+        'Nilai: Tajwid Bin Nadzor': '60',
+        Akhlaq: 'B',
+        Kerajinan: 'B',
+      },
+    ]);
+    XLSX.utils.book_append_sheet(wb, sheet, 'Nilai_Santri');
+
+    const parsed = parseStudentsExcel(wb, {
+      existingStudents: [],
+      subjects: [
+        { id: 4, nameId: 'Tajwid (Tertulis)', nameAr: 'هداية الصبيان', kkm: 70, category: 'A' },
+        { id: 5, nameId: 'Akhlak', nameAr: 'ألا لا', kkm: 70, category: 'A' },
+        { id: 7, nameId: 'Al-Quran Bil Ghoib', nameAr: 'القرآن بالغيب', kkm: 70, category: 'B' },
+        { id: 8, nameId: "Al-Qur'an Binadzor", nameAr: 'القرآن بالنظر', kkm: 70, category: 'B' },
+        { id: 9, nameId: "Tartilul Qur'an", nameAr: 'ترتيل القرآن', kkm: 70, category: 'B' },
+        { id: 10, nameId: 'Tajwid (Praktek)', nameAr: 'تجويد', kkm: 70, category: 'B' },
+        { id: 11, nameId: "Metode Imla'", nameAr: 'إملاء', kkm: 70, category: 'C' },
+      ],
+      activeSemester: 'Ganjil',
+      activeTahunAjaran: '2026/2027',
+    });
+
+    expect(parsed.newCount).toBe(1);
+    expect(parsed.studentsToSave[0].akhlaq).toBe('B');
+    expect(parsed.studentsToSave[0].grades).toEqual({
+      4: 62.46,
+      5: 72.79,
+      7: 65,
+      8: 70,
+      9: 65,
+      10: 60,
+      11: 90,
+    });
+  });
 });
